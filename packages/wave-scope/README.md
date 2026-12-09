@@ -1,0 +1,76 @@
+# wave-scope
+
+Questions about simulation traces (VCD, FST), answered in a few grep-style lines, for AI
+agents and for people in a terminal. It is a sibling of
+[slang-scope](https://github.com/saperant/slang-scope) and
+[vhdl-scope](https://github.com/saperant/vhdl-scope). They say what *can* drive a signal;
+wave-scope says what a signal *did* in a run. The goal (PLAN.md) is to answer "why does this
+signal have this value at this cycle", joining the trace with the scope tools' elaborated
+design.
+
+Status: phase 1 of PLAN.md, the trace index and the queries on values. `why` comes next.
+
+```
+$ wave-scope build --trace verilator.fst
+indexed 26 names of 13 signals, 455 changes from verilator.fst into .wave-scope/trace.db in 0.0s; 62 cycles of TOP.clk
+
+$ wave-scope value @12 acc_q state_q cnt_q
+TOP.top.u_acc.acc_q = 0x1a @12 (since @12; before 0x12)
+TOP.top.u_acc.state_q = 0x2 @12 (since @12; before 0x1)
+TOP.top.cnt_q = 0x9 @12 (since @12; before 0x8)
+
+$ wave-scope changes tick_q @14..40
+       @14  0xd  (145ns)
+       @15  0xe  (155ns)
+       @16  0xf  (165ns)
+   @17..32  0x0 .. 0xf (+1 every 1 cycle, 16 changes)
+   @33..40  0x0 .. 0x7 (+1 every 1 cycle, 8 changes)
+
+$ wave-scope when 'out_valid && !out_ready'
+@5
+@29
+@53
+3 runs, 3 cycles in all
+```
+
+## Cycles and times
+
+The build picks a clock: the clock-like signal with the most rising edges, or `--clock SIG`.
+**`@N` is cycle N: the values that rising edge N+1 samples**, so a register loaded at edge N
+shows its new value at `@N`, and the inputs that loaded it are at the cycle before. A time with a unit
+(`@125ns`, `@1.5us`) is the value at that instant, after every change at it. Without a clock,
+`@N` is the trace's ticks. Ranges are `@A..B`, and either end may be left out.
+
+## Commands
+
+| Command | Answers |
+|---|---|
+| `build --trace FILE [--clock SIG]` | index a VCD or FST into `.wave-scope/trace.db` |
+| `rebuild` | the same again, after a new simulation run |
+| `status` | the trace, the clock and period, other clocks, whether the trace changed since |
+| `signals [PATTERN]` | names in the trace |
+| `value @T SIG...` | the value, since when, and the value before |
+| `changes SIG [@A..B]` | every change; counters and toggles folded into one line (`--no-fold`) |
+| `when COND [--in @A..B] [--first N]` | the cycles where a condition holds, as runs |
+
+A name is a full path, a unique tail of one (`u_acc.acc_q`, `acc_q`) or a wildcard; a bit
+select is taken too (`tick_q[2:0]`). An ambiguous name is an error that lists what it could
+mean. Conditions are Verilog expressions: `== != < <= > >= && || ! & | ^ ~ + -`, numbers as
+`42`, `0x2a`, `8'h2a`. A value with x or z bits makes a comparison unknown, which neither
+holds nor is hidden: `when` reports how long the condition was unknown. Every command takes
+`--json`.
+
+## Install and test
+
+```
+uv sync
+uv run wave-scope --help
+uv run --group dev pytest
+```
+
+The traces in `tests/fixtures` come from the RTL beside them, simulated with Icarus Verilog
+(VCD) and Verilator (FST). `tests/fixtures/rtl/make_traces.sh` regenerates them where both
+simulators are installed. The tests check every value and every `when` against pywellen
+read directly, cycle by cycle, on both traces.
+
+Traces are read with [wellen](https://github.com/ekiwi/wellen) (pywellen, BSD-3-Clause).

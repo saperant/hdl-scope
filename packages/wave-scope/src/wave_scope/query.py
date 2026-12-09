@@ -1,0 +1,251 @@
+"""The commands: each returns records, and lines for the terminal."""
+
+from __future__ import annotations
+
+import bisect
+import os
+from dataclasses import dataclass, field
+
+from . import expr as ex
+from .trace import QueryError, Trace, Var
+from .values import Value, fmt, is_known
+
+
+@dataclass
+class Result:
+    lines: list[str] = field(default_factory=list)
+    records: list[dict] = field(default_factory=list)
+
+
+def status(tr: Trace) -> Result:
+    m = tr.meta
+    n_vars, n_sig = tr.con.execute("SELECT count(*), count(DISTINCT sid) FROM var").fetchone()
+    n_chg = tr.con.execute("SELECT count(*) FROM chg").fetchone()[0]
+    stale = ""
+    try:
+        st = os.stat(m["trace"])
+        if repr(st.st_mtime) != m["trace_mtime"] or str(st.st_size) != m["trace_size"]:
+            stale = "  STALE: the trace changed since; run `wave-scope rebuild`"
+    except OSError:
+        stale = "  the trace file is gone"
+    r = Result()
+    r.lines.append(f"trace {m['trace']} ({m['format']}), built {m['built']}{stale}")
+    r.lines.append(f"{n_vars} names of {n_sig} signals, {n_chg} changes, "
+                   f"time 0..{tr.fmt_tick(tr.end)} in ticks of {m['factor']}{m['unit']}")
+    if tr.clock:
+        period = ""
+        if len(tr.edges) > 1:
+            period = f", period {tr.fmt_tick(tr.edges[1] - tr.edges[0])}"
+        r.lines.append(f"cycles: {len(tr.edges)} rising edges of {tr.clock}{period}; "
+                       f"@N is cycle N")
+    else:
+        r.lines.append("cycles: no clock found; @ takes a time (@120ns) or ticks "
+                       "(`wave-scope rebuild --clock SIG` names one)")
+    others = [c for c in m.get("clocks", "").split() if c != tr.clock]
+    if others:
+        r.lines.append("other clocks: " + " ".join(others))
+    r.records.append({"trace": m["trace"], "format": m["format"], "names": n_vars,
+                      "signals": n_sig, "changes": n_chg, "unit": m["unit"],
+                      "factor": int(m["factor"]), "end": tr.end, "clock": tr.clock,
+                      "cycles": len(tr.edges), "clocks": m.get("clocks", "").split(),
+                      "stale": bool(stale)})
+    return r
+
+
+def signals(tr: Trace, pattern: str | None, limit: int) -> Result:
+    r = Result()
+    if pattern:
+        hit = tr.find(pattern if any(c in pattern for c in "*?") else f"*{pattern}*")
+    else:
+        hit = tr._vars("1", ())
+    for v in hit[:limit or None]:
+        w = f"[{v.width - 1}:0]" if v.width and v.width > 1 else ""
+        r.lines.append(f"{v.path}{w}  {v.kind}")
+        r.records.append({"path": v.path, "width": v.width, "kind": v.kind})
+    if limit and len(hit) > limit:
+        r.lines.append(f"... {len(hit) - limit} more (--limit 0 shows all)")
+    return r
+
+
+def value(tr: Trace, names: list[str], at: str, radix: str) -> Result:
+    p = tr.parse_at(at)
+    r = Result()
+    for name in names:
+        v = tr.one(name)
+        cur = tr.at(v, p)
+        set_at, before = tr.since(v, p)
+        where = tr.fmt_point(p)
+        if cur is None:
+            r.lines.append(f"{v.shown} has no value {where} (no change recorded by then)")
+        else:
+            tail = []
+            if set_at is not None:
+                tail.append(f"since {tr.fmt_at(set_at)}")
+            if before is not None:
+                tail.append(f"before {fmt(before, v.bits, radix)}")
+            extra = f" ({'; '.join(tail)})" if tail else ""
+            r.lines.append(f"{v.shown} = {fmt(cur, v.bits, radix)} {where}{extra}")
+        r.records.append({"signal": v.shown, "at": where, "value": _json(cur),
+                          "since": set_at, "before": _json(before)})
+    return r
+
+
+def _json(v: Value | None):
+    return v if v is None or is_known(v) else str(v)
+
+
+def changes(tr: Trace, name: str, rng: str | None, radix: str, limit: int,
+            fold: bool = True) -> Result:
+    v = tr.one(name)
+    t0, t1 = tr.range_ticks(rng)
+    hist = list(tr.history(v, t0, t1))
+    r = Result()
+    if t0 is not None:
+        before = tr.raw_at(v.sid, t0, True)
+        if before and (not hist or hist[0][0] != t0):
+            hist.insert(0, (t0, v.apply(before[1])))
+    shown = 0
+    i = 0
+    while i < len(hist):
+        if limit and shown >= limit:
+            r.lines.append(f"... {len(hist) - i} more changes (--limit 0, or a range @A..B)")
+            break
+        run = _fold(hist, i) if fold else 1
+        t, val = hist[i]
+        if run >= 4:
+            r.lines.append(_run_line(tr, v, hist[i:i + run], radix))
+            r.records.append({"from": t, "to": hist[i + run - 1][0], "count": run,
+                              "folded": True, "first": _json(val),
+                              "last": _json(hist[i + run - 1][1])})
+            i += run
+        else:
+            r.lines.append(f"{tr.fmt_at(t):>10}  {fmt(val, v.bits, radix)}"
+                           + (f"  ({tr.fmt_tick(t)})" if tr.clock else ""))
+            r.records.append({"t": t, "cycle": tr.cycle_of(t), "value": _json(val)})
+            i += 1
+        shown += 1
+    if not hist:
+        r.lines.append(f"{v.shown}: no change in the range")
+    return r
+
+
+def _fold(h: list[tuple[int, Value]], i: int) -> int:
+    """How many changes from i on form one regular pattern (a count, a toggle)."""
+    if i + 2 >= len(h):
+        return 1
+    (t0, a), (t1, b), (t2, c) = h[i], h[i + 1], h[i + 2]
+    dt = t1 - t0
+    if not (isinstance(a, int) and isinstance(b, int) and isinstance(c, int)):
+        return 1
+    if c == a and t2 - t1 == dt:  # toggling between two values
+        n = 3
+        while i + n < len(h) and h[i + n][1] == (a if n % 2 == 0 else b) \
+                and h[i + n][0] - h[i + n - 1][0] == dt:
+            n += 1
+        return n
+    step = b - a
+    if step and c - b == step and t2 - t1 == dt:  # counting
+        n = 3
+        while i + n < len(h) and isinstance(h[i + n][1], int) \
+                and h[i + n][1] - h[i + n - 1][1] == step \
+                and h[i + n][0] - h[i + n - 1][0] == dt:
+            n += 1
+        return n
+    return 1
+
+
+def _run_line(tr: Trace, v: Var, run, radix: str) -> str:
+    (t0, a), (t1, b) = run[0], run[1]
+    tn, last = run[-1]
+    dt = t1 - t0
+    every = tr.fmt_tick(dt)
+    if tr.clock and tr.cycle_of(t0) is not None:
+        cyc = tr.cycle_of(t1) - tr.cycle_of(t0)
+        every = f"{cyc} cycle{'s' if cyc != 1 else ''}" if cyc else every
+    span = f"{tr.fmt_at(t0)}..{tr.fmt_at(tn).lstrip('@')}"
+    if len(run) > 2 and run[2][1] == a:
+        return (f"{span:>10}  {fmt(a, v.bits, radix)} <-> {fmt(b, v.bits, radix)} "
+                f"every {every}, {len(run)} changes")
+    step = b - a
+    return (f"{span:>10}  {fmt(a, v.bits, radix)} .. {fmt(last, v.bits, radix)} "
+            f"({'+' if step > 0 else ''}{step} every {every}, {len(run)} changes)")
+
+
+def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -> Result:
+    e = ex.parse(cond)
+    vars_ = ex.bind(e, tr)
+    uniq = {v.shown: v for v in vars_}
+    t0, t1 = tr.range_ticks(rng)
+    clocked = bool(tr.clock)
+
+    # Where each operand's sampled value changes: cycles with a clock, else ticks.
+    def key_of(t: int) -> int:
+        if not clocked:
+            return t
+        n = bisect.bisect_right(tr.edges, t) - 1
+        return max(n, 0)
+
+    series: dict[str, list[tuple[int, Value]]] = {}
+    for name, v in uniq.items():
+        pts: list[tuple[int, Value]] = []
+        for t, val in tr.history(v):
+            k = key_of(t)
+            if pts and pts[-1][0] == k:
+                pts[-1] = (k, val)
+            else:
+                pts.append((k, val))
+        series[name] = pts
+    lo = key_of(t0) if t0 is not None else 0
+    hi = (len(tr.edges) - 1 if clocked else tr.end) if t1 is None else key_of(t1)
+    # The sweep takes every change up to a key, so the window's first key sees the values
+    # set before it.
+    keys = sorted({k for pts in series.values() for k, _ in pts if lo < k <= hi} | {lo})
+
+    idx = {n: 0 for n in series}
+    cur: dict[str, Value | None] = {n: None for n in series}
+    runs: list[list[int]] = []
+    unknown = 0
+    total = 0
+    for j, k in enumerate(keys):
+        for n, pts in series.items():
+            i = idx[n]
+            while i < len(pts) and pts[i][0] <= k:
+                cur[n] = pts[i][1]
+                i += 1
+            idx[n] = i
+        end = (keys[j + 1] - 1) if j + 1 < len(keys) else hi
+        res = ex.evaluate(e, cur)
+        span = end - k + 1
+        if res is None:
+            unknown += span
+        elif res:
+            total += span
+            if runs and runs[-1][1] == k - 1:
+                runs[-1][1] = end
+            else:
+                runs.append([k, end])
+    r = Result()
+    cap = first if first is not None else limit
+    for a, b in runs[:cap or None]:
+        if clocked:
+            n = b - a + 1
+            r.lines.append(f"@{a}" if a == b else f"@{a}..{b}  ({n} cycles)")
+        else:
+            r.lines.append(f"@{tr.fmt_tick(a)}" + ("" if a == b else
+                                                    f"..{tr.fmt_tick(b)}"))
+        r.records.append({"from": a, "to": b})
+    if cap and len(runs) > cap and first is None:
+        r.lines.append(f"... {len(runs) - cap} more runs (--limit 0 shows all)")
+    def amount(n: int) -> str:
+        return f"{n} cycle{'s' if n != 1 else ''}" if clocked else tr.fmt_tick(n)
+    summary = f"{len(runs)} run{'s' if len(runs) != 1 else ''}, {amount(total)} in all"
+    if unknown:
+        summary += f"; unknown (x or z in an operand) for {amount(unknown)}, not counted"
+    if not runs:
+        r.lines.append(f"never: {summary}")
+    elif first is None:
+        r.lines.append(summary)
+    return r
+
+
+__all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when"]

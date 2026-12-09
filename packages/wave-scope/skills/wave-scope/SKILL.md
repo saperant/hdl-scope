@@ -1,0 +1,45 @@
+---
+name: wave-scope
+description: Ask questions of a simulation trace (VCD or FST) instead of opening a waveform viewer or adding $display. Use when a simulation or test failed and you need a signal's value at a cycle, its history, or the cycles where a condition held.
+---
+
+# wave-scope
+
+`wave-scope` indexes a VCD or FST trace once and answers each question in a few lines. A
+waveform viewer is no use to you. Re-running a simulation with prints costs a run per
+guess. The trace already has every value at every time.
+
+## Start
+
+```
+wave-scope build --trace sim/dump.fst        # writes .wave-scope/trace.db
+wave-scope status                            # the clock it picked, cycles, period
+```
+
+Check the clock in `status`. If the design has several clocks, name the one you care about:
+`wave-scope rebuild --clock top.sys_clk`. After the simulation runs again, use `rebuild`.
+
+## Places: cycles and times
+
+`@N` is cycle N: what rising edge N+1 samples. A register loaded at edge N shows its new
+value at `@N`, and the values that loaded it are at the cycle before. `@125ns` is a time. A failing
+test usually reports a time, so convert with `value @125ns SIG`, which shows `since @N`.
+
+## The loop for a failure
+
+1. Find where the bad value first appeared: `changes SIG` (folded counters make long
+   histories short), or `when 'SIG != 8'h3c' --first 1`.
+2. Look at its inputs one cycle earlier: if it changed at `@12`, `value @11 a b c`. With slang-scope, `slang-scope
+   drivers SIG` or `fanin SIG` says which signals those are.
+3. Check the protocol around it: `when 'valid && !ready'`, `when 'state_q == 2' --in @A..B`.
+4. Repeat one step back until a value is wrong for a reason you can see in the RTL.
+
+## Names and conditions
+
+A name is a full path, a unique tail (`u_acc.acc_q`) or a wildcard; `bus[7:4]` selects bits.
+An ambiguous name lists its candidates. Pick one, or use `signals PATTERN`. Conditions are
+Verilog expressions (`== != < > && || ! & | ^ ~ + -`, `8'h2a`, `0x2a`). Quote them for the
+shell. Comparisons with x or z bits are unknown, and `when` says for how long. Treat that as
+a finding, not noise: a register without a reset, or an input never driven.
+
+`--json` on every command gives records. `--radix dec|bin` changes how vectors print.

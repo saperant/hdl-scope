@@ -1,0 +1,126 @@
+"""Command line entry point."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import __version__, db, query
+from .build import BuildError, build
+from .trace import QueryError, Trace
+
+EPILOG = """\
+names:  a full path (top.u_fir.acc_q), a unique tail of one (u_fir.acc_q, acc_q) or a
+        wildcard (*.acc_*); a bit select is taken too (top.bus[7:0]).
+places: @N is cycle N of the indexed clock: the values its rising edge N+1 samples, so a
+        register loaded at edge N shows its new value @N. @120ns, @1.5us is a time; with
+        no clock, @N is the trace's ticks. A range is @A..B; either end may be left out.
+output: one result per line. --json gives records instead.
+"""
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="wave-scope", description="Questions about simulation traces (VCD, FST).",
+        epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=__version__)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--db", help="index file (default: nearest .wave-scope/trace.db)")
+    common.add_argument("--json", action="store_true", help="print JSON records")
+    common.add_argument("--limit", type=int, default=60,
+                        help="maximum result rows, 0 = no limit (default 60)")
+    common.add_argument("--radix", choices=["hex", "dec", "bin"], default="hex",
+                        help="how vectors are printed (default hex)")
+    sub = p.add_subparsers(dest="cmd", metavar="command")
+
+    def add(name: str, help_: str, *args: tuple) -> argparse.ArgumentParser:
+        sp = sub.add_parser(name, help=help_, parents=[common], description=help_)
+        for flags, kw in args:
+            sp.add_argument(*flags, **kw)
+        return sp
+
+    clock = (("--clock",), dict(help="the signal whose rising edges are cycles (default: "
+                                     "the clock-like signal with the most edges)"))
+    add("build", "index a VCD or FST trace",
+        (("--trace",), dict(required=True, help="the trace file")), clock,
+        (("--out",), dict(help=f"index to write (default {db.DEFAULT_DB})")))
+    add("rebuild", "index the same trace again (after a new simulation run)", clock)
+    add("status", "what the index holds: trace, signals, clock, whether it is stale")
+    add("signals", "names in the trace", (("pattern",), dict(nargs="?")))
+    add("value", "the value of signals at a cycle or time, since when, and the one before",
+        (("at",), dict(help="@CYCLE or @TIME")),
+        (("names",), dict(nargs="+", metavar="name")))
+    add("changes", "every change of a signal, regular runs (a count, a toggle) folded",
+        (("name",), {}),
+        (("range",), dict(nargs="?", help="@A..B")),
+        (("--no-fold",), dict(action="store_true", help="one line per change")))
+    add("when", "the cycles (or times) where a condition holds",
+        (("cond",), dict(nargs="+", help="e.g. 'out_valid && !out_ready' "
+                                         "(quote it for the shell)")),
+        (("--in",), dict(dest="range", help="only in @A..B")),
+        (("--first",), dict(type=int, help="only the first N runs")))
+    return p
+
+
+def _run(args) -> query.Result:
+    if args.cmd in ("build", "rebuild"):
+        return _build(args)
+    tr = Trace.open(args.db)
+    if args.cmd == "status":
+        return query.status(tr)
+    if args.cmd == "signals":
+        return query.signals(tr, args.pattern, args.limit)
+    if args.cmd == "value":
+        at, names = args.at, args.names
+        if not at.startswith("@") and names and names[-1].startswith("@"):
+            at, names = names[-1], [at] + names[:-1]  # `value SIG @T` reads as naturally
+        return query.value(tr, names, at, args.radix)
+    if args.cmd == "changes":
+        return query.changes(tr, args.name, args.range, args.radix, args.limit,
+                             fold=not args.no_fold)
+    if args.cmd == "when":
+        return query.when(tr, " ".join(args.cond), args.range, args.first, args.limit)
+    raise QueryError(f"unknown command {args.cmd}")
+
+
+def _build(args) -> query.Result:
+    if args.cmd == "rebuild":
+        path = db.find_db(args.db)
+        meta = dict(db.open_ro(path).execute("SELECT key, value FROM meta"))
+        trace, out = meta["trace"], path
+        clock = args.clock or meta.get("clock_arg") or None
+    else:
+        trace, out, clock = args.trace, args.out or args.db or db.DEFAULT_DB, args.clock
+    s = build(trace, out, clock)
+    r = query.Result()
+    cyc = (f"; {s['cycles']} cycles of {s['clock']}" if s["clock"]
+           else "; no clock found, @ takes times (--clock SIG names one)")
+    r.lines.append(f"indexed {s['vars']} names of {s['signals']} signals, {s['changes']} "
+                   f"changes from {trace} into {out} in "
+                   f"{s['seconds']:.1f}s{cyc}")
+    r.records.append(s)
+    return r
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = parser()
+    args = p.parse_args(argv)
+    if not args.cmd:
+        p.print_help()
+        return 2
+    try:
+        res = _run(args)
+    except (QueryError, BuildError, db.IndexError_) as e:
+        print(f"wave-scope: {e}", file=sys.stderr)
+        return 1
+    if getattr(args, "json", False):
+        print(json.dumps(res.records, indent=1))
+    else:
+        for line in res.lines:
+            print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

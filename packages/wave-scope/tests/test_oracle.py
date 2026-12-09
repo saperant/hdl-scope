@@ -1,0 +1,71 @@
+"""wave-scope's answers against pywellen read directly, cycle by cycle."""
+
+import itertools
+
+import pywellen
+
+from wave_scope import expr as ex
+from wave_scope import query
+from wave_scope.trace import Point
+
+SIGNALS = ["cnt_q", "tick_q", "u_acc.acc_q", "u_acc.state_q", "in_valid", "in_ready",
+           "in_last", "out_ready", "u_acc.out_valid", "u_acc.out_data"]
+CONDITIONS = [
+    "u_acc.out_valid && !out_ready",
+    "in_valid && in_ready && in_last",
+    "u_acc.acc_q > 8'd20 || tick_q[2:0] == 3",
+    "u_acc.state_q == 2 && !(tick_q[0] ^ tick_q[1])",
+]
+
+
+def oracle(trace):
+    """(edges, {tail: [value at cycle n]}): the value at cycle n is the value just before
+    rising edge n+1, read with pywellen's own value_at."""
+    w = pywellen.Waveform(trace)
+    by = {v.full_name: v for v in w.all_vars()}
+
+    def find(tail):
+        return min((v for n, v in by.items() if n.endswith("." + tail)),
+                   key=lambda v: len(v.full_name))
+    clk = find("clk")
+    ch = []
+    w.stream_changes(lambda t, s, v: ch.append((t, v)), [clk])
+    edges = [t for (_, pv), (t, v) in itertools.pairwise(ch) if pv == 0 and v == 1]
+    vals = {}
+    for tail in SIGNALS:
+        sig = find(tail).signal
+        vals[tail] = [sig.value_at(edges[n + 1] - 1) for n in range(len(edges) - 1)]
+    return edges, vals
+
+
+def test_cycles_and_values(indexed, tr):
+    edges, vals = oracle(indexed[0])
+    assert tr.edges == edges
+    for tail, series in vals.items():
+        v = tr.one(tail)
+        for n, want in enumerate(series):
+            got = tr.at(v, Point(cycle=n))
+            if isinstance(want, str):  # pywellen: a str for a value with x or z bits
+                assert isinstance(got, str) and got.endswith(want.lstrip("0") or "0"), \
+                    (tail, n, got, want)
+            else:
+                assert got == want, (tail, n, got, want)
+
+
+def test_when_against_brute_force(indexed, tr):
+    edges, vals = oracle(indexed[0])
+    last = len(edges) - 2  # the oracle has no value for the last cycle
+    for cond in CONDITIONS:
+        e = ex.parse(cond)
+        vars_ = ex.bind(e, tr)
+        want = []
+        for n in range(last + 1):
+            env = {}
+            for v in vars_:
+                tail = next(t for t in SIGNALS if v.path.endswith("." + t.split("[")[0]))
+                env[v.shown] = v.apply(vals[tail][n])
+            if ex.evaluate(e, env):
+                want.append(n)
+        res = query.when(tr, cond, f"@0..{last}", None, 0)
+        got = [c for r in res.records for c in range(r["from"], r["to"] + 1)]
+        assert got == want, cond

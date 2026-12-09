@@ -1,0 +1,113 @@
+import json
+import os
+
+from conftest import FIXTURES, write
+
+FST = os.path.join(FIXTURES, "verilator.fst")
+
+
+def test_build_status_and_staleness(run, tmp_path):
+    db = tmp_path / "t.db"
+    code, out, _ = run("build", "--trace", FST, "--out", db)
+    assert code == 0 and "62 cycles of TOP.clk" in out
+    code, out, _ = run("status", "--db", db)
+    assert "62 rising edges of TOP.clk, period 10ns" in out and "STALE" not in out
+
+
+def test_value(run, indexed):
+    _, db = indexed
+    code, out, _ = run("value", "--db", db, "@12", "u_acc.acc_q", "cnt_q")
+    assert code == 0
+    lines = out.splitlines()
+    # Both are loaded at rising edge 12, so cycle 12 is the first to show the new value.
+    assert lines[0].endswith("u_acc.acc_q = 0x1a @12 (since @12; before 0x12)")
+    assert lines[1].endswith("cnt_q = 0x9 @12 (since @12; before 0x8)")
+    # SIG @T reads the same as @T SIG
+    assert run("value", "--db", db, "cnt_q", "@12")[1] == out.splitlines(True)[1]
+
+
+def test_value_at_a_time(run, indexed):
+    _, db = indexed
+    # cnt_q becomes 9 at rising edge 12, at 125 ns (edge 0 at 5 ns, a period of 10 ns).
+    assert "= 0x8 @124ns" in run("value", "--db", db, "@124ns", "cnt_q")[1]
+    assert "= 0x9 @125ns" in run("value", "--db", db, "@125ns", "cnt_q")[1]
+
+
+def test_changes_fold_counts(run, indexed):
+    _, db = indexed
+    out = run("changes", "--db", db, "tick_q", "@17..48")[1]
+    assert "@17..32  0x0 .. 0xf (+1 every 1 cycle, 16 changes)" in out
+    assert "@33..48  0x0 .. 0xf (+1 every 1 cycle, 16 changes)" in out
+    out = run("changes", "--db", db, "tick_q", "@17..20", "--no-fold")[1]
+    assert len(out.splitlines()) == 4
+
+
+def test_when(run, indexed):
+    _, db = indexed
+    out = run("when", "--db", db, "u_acc.out_valid && !out_ready")[1]
+    assert out.splitlines() == ["@5", "@29", "@53", "3 runs, 3 cycles in all"]
+    out = run("when", "--db", db, "u_acc.out_valid", "--first", "2")[1]
+    assert out.splitlines() == ["@5..6  (2 cycles)", "@12"]
+    out = run("when", "--db", db, "--in", "@20..40", "tick_q[2:0]", "==", "7")[1]
+    assert out.splitlines()[:3] == ["@24", "@32", "@40"]
+
+
+def test_ambiguous_and_unknown_names(run, indexed):
+    _, db = indexed
+    code, _, err = run("value", "--db", db, "@3", "clk_nope")
+    assert code == 1 and "no such signal" in err
+    code, _, err = run("value", "--db", db, "@3", "in_*")
+    assert code == 1 and "ambiguous" in err
+
+
+def test_bad_places(run, indexed):
+    _, db = indexed
+    assert "cycles 0..61" in run("value", "--db", db, "@99", "cnt_q")[2]
+    assert "unknown unit" in run("value", "--db", db, "@3parsecs", "cnt_q")[2]
+    assert "whole number" in run("value", "--db", db, "@1.5ps", "cnt_q")[2]
+
+
+def test_json(run, indexed):
+    _, db = indexed
+    recs = json.loads(run("value", "--db", db, "--json", "@12", "cnt_q")[1])
+    assert recs[0]["value"] == 9 and recs[0]["at"] == "@12"
+
+
+VCD = """$timescale 1ns $end
+$scope module top $end
+$var wire 1 ! a $end
+$var wire 4 " v [3:0] $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+bx "
+#10
+1!
+b1x10 "
+#20
+b0011 "
+#30
+0!
+"""
+
+
+def test_no_clock_and_unknowns(run, tmp_path):
+    vcd = write(tmp_path, "c.vcd", VCD)
+    db = tmp_path / "c.db"
+    code, out, _ = run("build", "--trace", vcd, "--out", db)
+    assert "no clock found" in out
+    assert run("value", "--db", db, "@15ns", "v")[1].strip() == \
+        "top.v = 0b1x10 @15ns (since @10ns; before x)"
+    # Until 10 ns v is x and a is 0: unknown, so neither holding nor counted.
+    out = run("when", "--db", db, "v == 3 || a")[1]
+    assert out.splitlines() == [
+        "@10ns..30ns", "1 run, 21ns in all; unknown (x or z in an operand) for 10ns, not counted"]
+    out = run("when", "--db", db, "v == 3")[1]
+    assert "unknown (x or z in an operand) for 20ns, not counted" in out
+
+
+def test_no_index(run, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    code, _, err = run("status")
+    assert code == 1 and "wave-scope build --trace FILE" in err
