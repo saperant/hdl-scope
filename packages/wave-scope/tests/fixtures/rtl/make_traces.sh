@@ -1,6 +1,6 @@
 #!/bin/sh
-# Regenerates icarus.vcd and verilator.fst (run where iverilog and verilator are, e.g. the
-# kahuna distrobox). The traces are committed so the tests need no simulator.
+# Regenerates icarus.vcd and verilator.fst (run where iverilog and verilator are installed).
+# The traces are committed so the tests need no simulator.
 set -e
 cd "$(dirname "$0")"
 work=$(mktemp -d)

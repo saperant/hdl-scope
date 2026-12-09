@@ -11,7 +11,7 @@ Status (2026-12-10): phase 1 is built (README.md): the trace index, `status`, `s
 ## The problem
 
 In a design loop that an agent drives, most of the time goes into explaining a failure, not
-running a simulation. The tools stop at the first divergence: kahuna's comparison names the
+running a simulation. The tools stop at the first divergence: a scoreboard names the
 channel, the item and the expected and actual values; a cocotb assertion names a line. Next
 comes a waveform viewer, which an agent cannot use. So the agent reads the RTL, guesses a
 cause, adds a `$display`, reruns and guesses again. Each step costs a simulation.
@@ -89,10 +89,9 @@ slang-scope: `bus[7:0]`, `req.data`), not the dumper's.
 - **Agent-first output.** Default to a few lines, with `--json` for scripts. A skill file
   (`skills/wave-scope/SKILL.md`), as in the scope tools, teaches an agent the loop:
   first divergence, then `why`, then `diff` against a passing run.
-- **Independent.** Imports no simulator and no kahuna. It reads any VCD or FST, so it
-  serves kahuna, cocotb, plain Verilator, Icarus and GHDL runs. A kahuna integration, if
-  any, is a separate decision: kahuna's failure report naming the trace and the
-  `wave-scope why` line to run.
+- **Independent.** Imports no simulator and no verification framework. It reads any VCD or
+  FST, so it serves cocotb, UVM, plain Verilator, Icarus and GHDL runs. A flow that wants
+  more can name the trace and the `wave-scope why` line to run in its failure report.
 
 ## Phases
 
@@ -104,31 +103,34 @@ slang-scope: `bus[7:0]`, `req.data`), not the dumper's.
 2. **Join with the design.** Name matching against slang-scope's index, `unmatched`; `why`
    without branch evaluation (drivers, with the values they read at that time).
 3. **Branch evaluation.** Conditions evaluated from the trace, so `why` follows only the
-   taken branch and `why-not` works. This needs whatever the scope index has to gain,
-   agreed with slang-scope first.
+   taken branch and `why-not` works. slang-scope 0.3.0 has what this needs: `ctx.expr`
+   holds every if / case / loop condition as an evaluable tree (widths, signedness and
+   conversions as elaborated; parameters and enum values folded; signals in the access
+   table's encoding), every case has a level per item (`item`, or `arm` for a case that is
+   not over named values), and `slang_scope.exprtree.evaluate` / `case_item` evaluate them
+   with 4-state rules, tested against slang's constant evaluation. wave-scope supplies
+   values from the trace: a ref resolved to the instance's signal path, read at the cycle.
 4. **Runs against runs.** `diff` with cause labelling (design versus stimulus).
-5. **Interfaces.** `txn` for ready/valid, AXI4-Stream and the register bus, by the same
-   port-group rules that kahuna #354 (`kahuna adopt`) uses.
+5. **Interfaces.** `txn` for ready/valid, AXI4-Stream and the register bus, with port
+   groups matched by name and role (`*_valid`/`*_ready`/`*_data`, `*_tvalid`/`*_tready`/…).
 6. **VHDL.** The same with vhdl-scope's index and GHDL's traces.
 
-Done for a first release: on kahuna-e2e failures made on purpose (a dropped bit in
-fir_filter, mutants from kahuna's mutation analysis), an agent with only
+Done for a first release: on failures made on purpose in open designs (a dropped bit in a
+FIR filter, mutants from a mutation tool), an agent with only
 wave-scope and slang-scope finds the cause without reading the RTL beyond the lines
 wave-scope prints.
 
 ## Open
 
-- Phase 3's conditions. slang-scope's `ctx` table holds each condition level's kind
-  (if / else / case / item / loop) and **its source text**, and `ctrl` holds the signals it
-  reads. There is no evaluable form, so phase 3 parses that text (pyslang, in the body's
-  scope, parameters resolved) or slang-scope gains a stored expression tree. Decide with
-  slang-scope's owner before phase 3. `when`'s evaluator (`expr.py`) is the start of the
-  evaluation side.
+- Phase 3's conditions: decided 2026-12-10, slang-scope stores them (0.3.0, above). Left
+  for phase 3: a tree's `unknown` nodes (calls with signal arguments, unpacked struct
+  members) leave a branch open, which `why` must say rather than guess. `when`'s own
+  evaluator (`expr.py`) could later share `slang_scope.exprtree`'s 4-state rules.
 - Build speed. 13.6 s for 12.4M changes; pywellen alone iterates them in 4 s, so the rest is
   Python per change and SQLite. If real traces need it: per-signal blobs instead of rows,
   or indexing only the signals a query names (pywellen loads signals lazily).
 - Long runs: index everything, or only a window around the times asked about. Measure on
-  riscv_core's long runs (kahuna #331) before deciding.
+  a CPU core's long regression runs before deciding.
 - Same net, two ids. Icarus dumps a port and the net it connects to (`tb.sum`,
   `tb.dut.sum`) under separate ids, so a bare `sum` is ambiguous where Verilator's is not.
   The design index (phase 2) can say they are one net.
