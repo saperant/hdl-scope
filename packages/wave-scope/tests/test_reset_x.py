@@ -48,6 +48,8 @@ def test_xcheck(run, tmp_path):
     rec = json.loads(run("xcheck", "--db", db, "g", "--json")[1])
     assert rec == [{"signal": "top.g", "first": 5, "runs": [[5, 6]], "total": 2,
                     "to_end": False}]
+    out = run("xcheck", "--db", db, "--exclude", "d", "--exclude", "top.g")[1].splitlines()
+    assert out[0] == "top.q  x @1..2 (2 cycles in 1 run)" and len(out) == 2
 
 
 def test_xcheck_on_the_fixture_design(run, indexed):

@@ -151,7 +151,10 @@ def parser() -> argparse.ArgumentParser:
         (("--in",), dict(dest="range", help="only in @A..B")))
     add("xcheck", "signals with x or z bits, from @reset on unless a range is given",
         (("pattern",), dict(nargs="?", help="only signals whose path matches")),
-        (("--in",), dict(dest="range", help="only in @A..B (default @reset..)")))
+        (("--in",), dict(dest="range", help="only in @A..B (default @reset..)")),
+        (("--exclude",), dict(metavar="PATTERN", action="append", default=[],
+                              help="leave out signals whose path matches (repeat), "
+                                   "e.g. '*.unused_*' or '*_dbg'")))
     add("when", "the cycles (or times) where a condition holds",
         (("cond",), dict(nargs="+", help="e.g. 'out_valid && !out_ready' "
                                          "(quote it for the shell)")),
@@ -244,7 +247,7 @@ def _run(args) -> query.Result:
     if args.cmd == "glitches":
         return query.glitches(tr, args.pattern, args.range, args.limit)
     if args.cmd == "xcheck":
-        return query.xcheck(tr, args.pattern, args.range, args.limit)
+        return query.xcheck(tr, args.pattern, args.range, args.limit, args.exclude)
     if args.cmd == "when":
         return query.when(tr, " ".join(args.cond), args.range, args.first, args.limit)
     raise QueryError(f"unknown command {args.cmd}")

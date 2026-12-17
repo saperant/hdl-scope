@@ -8,7 +8,7 @@ import os
 from dataclasses import dataclass, field
 
 from . import expr as ex
-from .trace import Point, QueryError, Trace, Var, internal
+from .trace import UNITS, Point, QueryError, Trace, Var, internal
 from .values import Text, Value, fmt, is_known
 
 
@@ -33,7 +33,9 @@ def status(tr: Trace) -> Result:
     r = Result()
     r.lines.append(f"trace {m['trace']} ({m['format']}), built {m['built']}{stale}")
     r.lines.append(f"{n_vars} names of {n_sig} signals, {n_chg} changes, "
-                   f"time 0..{tr.fmt_tick(tr.end)} in ticks of {m['factor']}{m['unit']}")
+                   f"time 0..{tr.fmt_tick(tr.end)} in ticks of {m['factor']}{m['unit']}"
+                   if m["unit"] in UNITS else
+                   f"time 0..{tr.end} ticks (no $timescale: give times as @Nt)")
     if tr.clock:
         period = ""
         if len(tr.edges) > 1:
@@ -606,8 +608,16 @@ def ports(tr: Trace, inst: str, at: str | None, radix: str) -> Result:
     return r
 
 
-def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Result:
-    """Signals with x or z bits in the cycles asked about (default: from @reset on)."""
+def _excluded(path: str, patterns) -> bool:
+    import fnmatch
+    return any(fnmatch.fnmatchcase(path, p) or fnmatch.fnmatchcase(path, "*." + p)
+               for p in patterns)
+
+
+def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int,
+           exclude: list[str] = ()) -> Result:
+    """Signals with x or z bits in the cycles asked about (default: from @reset on), but
+    those whose path matches an exclude pattern."""
     if rng is None and tr.reset:
         rng = "@reset.."
     t0, t1 = tr.range_ticks(rng)
@@ -619,7 +629,7 @@ def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Resul
     by_sid: dict[int, Var] = {}
     for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
         if v.width is not None:
-            if not internal(v.path):
+            if not internal(v.path) and not _excluded(v.path, exclude):
                 by_sid.setdefault(v.ident, v)
     bad = {sid for (sid,) in tr.con.execute("SELECT DISTINCT sid FROM chg WHERE v LIKE 'u%'")}
     clocked = bool(tr.clock)

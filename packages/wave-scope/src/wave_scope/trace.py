@@ -270,8 +270,9 @@ class Trace:
             raise QueryError(f"{text}: a place is @CYCLE (of {self.clock or 'no clock'}) "
                              "or @TIME with a unit, e.g. @1042 or @10420ns")
         num, unit = m.group(1), m.group(2).lower()
-        if unit and unit not in UNITS:
-            raise QueryError(f"{text}: unknown unit {unit!r} (s ms us ns ps fs)")
+        if unit and unit not in UNITS and unit not in ("t", "tick", "ticks"):
+            raise QueryError(f"{text}: unknown unit {unit!r} (s ms us ns ps fs, or t for "
+                             "the trace's own ticks)")
         if not unit:
             if "." in num:
                 raise QueryError(f"{text}: a cycle is a whole number")
@@ -292,9 +293,17 @@ class Trace:
         return Point(tick=t)
 
     def ticks(self, value: Fraction, unit: str, text: str = "") -> int:
+        if unit.lower() in ("t", "tick", "ticks"):  # the trace's own ticks, any timescale
+            if value.denominator != 1:
+                raise QueryError(f"{text}: ticks are whole numbers")
+            return int(value)
         mine = UNITS.get(self.unit)
         if mine is None:
-            raise QueryError(f"{text}: the trace's time unit is {self.unit!r}; give ticks")
+            raise QueryError(f"{text}: the trace has no $timescale, so no time unit; give "
+                             f"its ticks: @{value}t")
+        if unit not in UNITS:
+            raise QueryError(f"{text}: {unit!r} is not a time unit "
+                             f"({', '.join(UNITS)}, or t for the trace's ticks)")
         t = value * Fraction(10) ** (UNITS[unit] - mine) / self.factor
         if t.denominator != 1:
             raise QueryError(f"{text}: not a whole number of the trace's ticks "
@@ -304,7 +313,7 @@ class Trace:
     def fmt_tick(self, t: int) -> str:
         mine = UNITS.get(self.unit)
         if mine is None:
-            return f"{t}"
+            return f"{t}t"  # ticks: no $timescale
         val = Fraction(t * self.factor)
         exp = mine
         while val and val % 1000 == 0 and exp + 3 <= 0:

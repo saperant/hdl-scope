@@ -225,3 +225,18 @@ def test_builds_at_once(tmp_path):
         o, e = p.communicate()
         assert p.returncode == 0 and b"62 cycles" in o, e
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_a_trace_without_timescale_takes_ticks(run, tmp_path):
+    vcd = tmp_path / "a.vcd"
+    lines = ["$scope module t $end", "$var wire 1 ! clk $end", "$upscope $end",
+             "$enddefinitions $end"]
+    for k in range(8):
+        lines += [f"#{k * 5}", f"{k % 2}!"]
+    vcd.write_text("\n".join(lines + ["#40"]) + "\n")
+    db = tmp_path / "a.db"
+    run("build", "--trace", vcd, "--out", db)
+    assert "no $timescale: give times as @Nt" in run("status", "--db", db)[1]
+    assert "give its ticks: @15t" in run("value", "--db", db, "@15ns", "clk")[2]
+    out = run("value", "--db", db, "@15t", "clk")[1].splitlines()
+    assert out[0] == "t.clk = 1 @15t (since @1; before 0)"

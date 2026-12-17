@@ -90,7 +90,8 @@ cycle of a command in that clock, and `build --edge neg` makes falling edges the
 A clock is a 1-bit signal named like one whose rising edges are mostly one period apart,
 other gaps whole periods (a gated clock); with none named so, any such signal. A time with a unit
 (`@125ns`, `@1.5us`) is the value at that instant, after every change at it. Without a clock,
-`@N` is the trace's ticks. Ranges are `@A..B`, and either end may be left out.
+`@N` is the trace's ticks; `@Nt` is always ticks (the only unit of a trace without
+`$timescale`). Ranges are `@A..B`, and either end may be left out.
 
 ## Commands
 
@@ -106,7 +107,7 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | `value @T SIG...` | the value, since when, and the value before |
 | `changes SIG [@A..B]` | every change; counters and toggles folded into one line (`--no-fold`) |
 | `show SIG... [@A..B]` | a table: a row per cycle, a column per signal; repeated rows folded (`--no-fold`) |
-| `xcheck [PATTERN] [--in @A..B]` | signals with x or z bits, from `@reset` on: first cycle, how long, how many runs |
+| `xcheck [PATTERN] [--in @A..B] [--exclude PAT]` | signals with x or z bits, from `@reset` on: first cycle, how long, how many runs |
 | `check PROP [--in @A..B] [--first N]` | a temporal property at every cycle (`req \|-> ##[1:4] ack`, `\|=>`, `disable iff`): attempts, passes, failures |
 | `txn [IFACE] [@A..B] [--to IFACE] [--expect FILE]` | interfaces found (`x_valid`/`x_ready`, `vld`/`rdy`, `req`/`gnt`, `valid_i`/`ready_o`, AXI-Stream `tvalid`; or `--valid --ready --data`); transfers numbered `#N` with their data and waits; throughput, stalls, packets; protocol breaks (valid dropped or data changed while stalled); `--to`: latency to another interface, paired by id when both have one; `--expect`: compare with the expected transfers |
 | `diff OTHER [SIG...] [--first]` | this run against another trace or index: the first cycle they differ, every signal's first difference, and whether an input (stimulus) or the design differs first |
