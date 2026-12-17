@@ -75,6 +75,11 @@ def parser() -> argparse.ArgumentParser:
     add("ports", "an instance's ports, their directions, and values at a place",
         (("inst",), dict(help="an instance: a full scope path or a unique tail")),
         (("at",), dict(nargs="?", help="@CYCLE or @TIME")))
+    add("check", "check a temporal property (a |-> ##[1:4] b) at every cycle; the failures",
+        (("prop",), dict(nargs="+", help="e.g. 'in_valid && !in_ready |=> in_valid' "
+                                         "(quote it for the shell)")),
+        (("--in",), dict(dest="range", help="only attempts in @A..B (default @reset..)")),
+        (("--first",), dict(type=int, help="only the first N failures")))
     add("cover", "the values a signal took, cycles in each, transitions; enum states never "
         "reached", (("name",), {}),
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")))
@@ -130,6 +135,9 @@ def _run(args) -> query.Result:
         if inst.startswith("@") and at:
             inst, at = at, inst
         return query.ports(tr, inst, at, args.radix)
+    if args.cmd == "check":
+        from .check import check
+        return check(tr, " ".join(args.prop), args.range, args.first, args.limit)
     if args.cmd == "cover":
         return query.cover(tr, args.name, args.range, args.radix, args.limit)
     if args.cmd == "toggles":

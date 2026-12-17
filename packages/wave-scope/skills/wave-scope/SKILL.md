@@ -60,6 +60,14 @@ print beside the number when the trace has them (FST), and conditions take them
 
 `--json` on every command gives records. `--radix dec|bin` changes how vectors print.
 
+## Checking a hypothesis
+
+`check` tests a rule over the whole run instead of one cycle at a time: `check 'in_valid &&
+!in_ready |=> in_valid'` (valid held while stalled), `check 'req |-> ##[1:4] ack'`,
+`check 'disable iff (flush) a |-> b'`. A property without `|->` is an invariant. It prints
+the attempts, the passes and the first failures with their cycles; failures are where to
+look next.
+
 ## Coverage from a run
 
 `cover state_q` gives the values (enum states) a signal took, cycles in each, transitions,
