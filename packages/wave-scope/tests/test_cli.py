@@ -153,3 +153,34 @@ def test_show_without_a_clock(run, tmp_path):
     assert [ln.split() for ln in out] == [
         ["time", "v", "a"], ["@0ns", "x", "0"], ["@10ns", "0b1x10", "1"],
         ["@20ns", "0x3", "1"], ["@30ns", "0x3", "0"]]
+
+
+def test_scopes(run, indexed):
+    out = run("scopes", "--db", indexed[1])[1].splitlines()
+    assert [ln.split()[0] for ln in out] == (["tb", "dut", "u_acc"] if "icarus" in indexed[0]
+                                             else ["TOP", "top", "u_acc"])
+    assert out[2].split()[1:] == ["11", "signals,", "1", "parameter"]
+    assert len(run("scopes", "--db", indexed[1], "u_acc")[1].splitlines()) == 3
+
+
+def test_ports(run, tmp_path):
+    db = tmp_path / "t.db"
+    run("build", "--trace", FST, "--out", db)
+    out = run("ports", "--db", db, "u_acc", "@5")[1].splitlines()
+    assert out[0] == "TOP.top.u_acc @5"
+    assert out[1].split() == ["input", "clk", "0"]
+    assert out[4].split() == ["output", "in_ready", "0"]
+    assert out[9].split() == ["output", "out_data[7:0]", "0xa"]
+    assert out[-1].strip() == "param   W = 8"
+    assert run("ports", "--db", db, "@5", "u_acc")[1].splitlines() == out
+    code, _, err = run("ports", "--db", db, "nope")
+    assert code == 1 and "no such instance" in err
+
+
+def test_ports_without_directions(run, tmp_path):
+    db = tmp_path / "t.db"
+    run("build", "--trace", os.path.join(FIXTURES, "icarus.vcd"), "--out", db)
+    out = run("ports", "--db", db, "u_acc", "@5")[1].splitlines()
+    assert "the trace has no directions" in out[0]
+    assert ["port", "in_ready", "0"] in [ln.split() for ln in out]
+    assert ["wire?", "out_data[7:0]", "0xa"] in [ln.split() for ln in out]

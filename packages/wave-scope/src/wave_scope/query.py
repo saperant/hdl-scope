@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import fnmatch
 import os
 from dataclasses import dataclass, field
 
@@ -277,6 +278,102 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
     return r
 
 
+def scopes(tr: Trace, pattern: str | None, limit: int) -> Result:
+    """The instance tree, with how many signals each scope holds."""
+    counts: dict[str, list[int]] = {}
+    for scope, kind, n in tr.con.execute(
+            "SELECT scope, kind = 'parameter', count(*) FROM var GROUP BY 1, 2"):
+        c = counts.setdefault(scope, [0, 0])
+        c[1 if kind else 0] += n
+    every = set(counts)
+    for sc in list(counts):
+        parts = sc.split(".")
+        every.update(".".join(parts[:i]) for i in range(1, len(parts)))
+    names = sorted(s for s in every if s)
+    if pattern:
+        pat = pattern if any(c in pattern for c in "*?") else f"*{pattern}*"
+        keep = {s for s in names if fnmatch.fnmatchcase(s, pat)}
+        names = [s for s in names if s in keep or any(k.startswith(s + ".") for k in keep)]
+    r = Result()
+    for sc in names[:limit or None]:
+        n, params = counts.get(sc, [0, 0])
+        depth = sc.count(".")
+        what = f"{n} signal{'s' if n != 1 else ''}" if n else ""
+        if params:
+            what += f"{', ' if what else ''}{params} parameter{'s' if params != 1 else ''}"
+        leaf = sc.rpartition(".")[2]
+        r.lines.append(f"{'  ' * depth}{leaf:<{max(24 - 2 * depth, len(leaf))}}  {what}".rstrip())
+        r.records.append({"scope": sc, "signals": n, "parameters": params})
+    if limit and len(names) > limit:
+        r.lines.append(f"... {len(names) - limit} more (--limit 0 shows all)")
+    return r
+
+
+def ports(tr: Trace, inst: str, at: str | None, radix: str) -> Result:
+    """The ports of an instance with their directions, and their values at a place."""
+    scs = [s for (s,) in tr.con.execute("SELECT DISTINCT scope FROM var")]
+    hit = [s for s in scs if s == inst or s.endswith("." + inst)
+           or fnmatch.fnmatchcase(s, inst)]
+    if not hit:
+        raise QueryError(f"{inst}: no such instance (`wave-scope scopes` lists them)")
+    if len(hit) > 1:
+        raise QueryError(f"{inst} is ambiguous; it names:\n  " + "\n  ".join(sorted(hit)[:12]))
+    sc = hit[0]
+    p = tr.parse_at(at) if at else None
+    rows = tr.con.execute("SELECT path, name, width, kind, direction, sid FROM var "
+                          "WHERE scope=? ORDER BY id", (sc,)).fetchall()
+    known_dirs = any(d in ("input", "output", "inout") for *_, d, _ in rows)
+    r = Result()
+    params = [x for x in rows if x[3] == "parameter"]
+    out = []
+    for path, name, width, kind, direction, sid in rows:
+        if kind == "parameter":
+            continue
+        if known_dirs:
+            if direction not in ("input", "output", "inout"):
+                continue
+            d = direction
+        else:
+            # Without directions (Icarus), a port is a signal the scope shares with the
+            # scope above it: the net it is connected to.
+            parent = sc.rpartition(".")[0]
+            up = tr.con.execute("SELECT 1 FROM var WHERE sid=? AND scope=? LIMIT 1",
+                                (sid, parent)).fetchone()
+            if up:
+                d = "port"
+            elif kind == "wire":
+                d = "wire?"  # a port connected to an expression, or an internal net
+            else:
+                continue
+        out.append((path, name, width, d, sid))
+    if not known_dirs:
+        out.sort(key=lambda o: o[3] != "port")
+    r.lines.append(f"{sc}" + (f" {tr.fmt_point(p)}" if p else "") +
+                   ("" if known_dirs else "  (the trace has no directions: `port` is a signal "
+                    "shared with the scope above, `wire?` a net that may be a port)"))
+    nw = max([len(o[1]) + (len(f"[{o[2] - 1}:0]") if o[2] and o[2] > 1 else 0)
+              for o in out] + [1])
+    for path, name, width, d, sid in out:
+        v = Var(path, width, "", sid)
+        label = name + (f"[{width - 1}:0]" if width and width > 1 else "")
+        rec = {"port": path, "direction": d, "width": width}
+        line = f"  {d:<6}  {label:<{nw}}"
+        if p is not None:
+            val = tr.at(v, p)
+            line += f"  {tr.fmt(v, val, radix)}"
+            rec["value"] = _json(val)
+        r.lines.append(line.rstrip())
+        r.records.append(rec)
+    for path, name, width, kind, direction, sid in params:
+        v = Var(path, width, "", sid)
+        val = tr.at(v, Point(tick=tr.end))
+        r.lines.append(f"  param   {name} = {fmt(val, None, 'dec')}")
+        r.records.append({"parameter": path, "value": _json(val)})
+    if not out:
+        r.lines.append("  (no ports found)")
+    return r
+
+
 def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Result:
     """Signals with x or z bits in the cycles asked about (default: from @reset on)."""
     if rng is None and tr.reset:
@@ -441,4 +538,4 @@ def show(tr: Trace, names: list[str], rng: str | None, radix: str, limit: int,
 
 
 __all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when", "show",
-           "xcheck"]
+           "xcheck", "scopes", "ports"]

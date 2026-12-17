@@ -35,8 +35,10 @@ test usually reports a time, so convert with `value @125ns SIG`, which shows `si
    the cycles around it as a table: `show @8..12 SIG a b c` (a row per cycle).
    With slang-scope, `slang-scope
    drivers SIG` or `fanin SIG` says which signals those are.
-3. Check the protocol around it: `when 'valid && !ready'`, `when 'state_q == 2' --in @A..B`.
-4. Repeat one step back until a value is wrong for a reason you can see in the RTL.
+3. Look at the block as a whole: `ports u_fir @1041` gives every port of the instance and
+   its value; `scopes` lists the instances.
+4. Check the protocol around it: `when 'valid && !ready'`, `when 'state_q == 2' --in @A..B`.
+5. Repeat one step back until a value is wrong for a reason you can see in the RTL.
 
 ## Names and conditions
 

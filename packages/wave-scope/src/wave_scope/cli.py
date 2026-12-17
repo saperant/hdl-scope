@@ -63,6 +63,11 @@ def parser() -> argparse.ArgumentParser:
                                                          "anywhere among them")),
         (("--no-fold",), dict(action="store_true",
                               help="print every row (default: repeated rows folded)")))
+    add("scopes", "the instance tree, with how many signals each scope holds",
+        (("pattern",), dict(nargs="?")))
+    add("ports", "an instance's ports, their directions, and values at a place",
+        (("inst",), dict(help="an instance: a full scope path or a unique tail")),
+        (("at",), dict(nargs="?", help="@CYCLE or @TIME")))
     add("xcheck", "signals with x or z bits, from @reset on unless a range is given",
         (("pattern",), dict(nargs="?", help="only signals whose path matches")),
         (("--in",), dict(dest="range", help="only in @A..B (default @reset..)")))
@@ -101,6 +106,13 @@ def _run(args) -> query.Result:
             raise QueryError("show needs at least one signal")
         return query.show(tr, names, rng[0] if rng else None, args.radix, args.limit,
                           fold=not args.no_fold)
+    if args.cmd == "scopes":
+        return query.scopes(tr, args.pattern, args.limit)
+    if args.cmd == "ports":
+        inst, at = args.inst, args.at
+        if inst.startswith("@") and at:
+            inst, at = at, inst
+        return query.ports(tr, inst, at, args.radix)
     if args.cmd == "xcheck":
         return query.xcheck(tr, args.pattern, args.range, args.limit)
     if args.cmd == "when":

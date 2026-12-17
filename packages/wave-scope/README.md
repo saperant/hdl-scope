@@ -60,6 +60,8 @@ released, or `--reset SIG`): `@reset` is the first cycle out of reset, and `@res
 | `rebuild` | the same again, after a new simulation run |
 | `status` | the trace, the clock and period, other clocks, the reset, whether the trace changed since |
 | `signals [PATTERN]` | names in the trace |
+| `scopes [PATTERN]` | the instance tree, with how many signals and parameters each holds |
+| `ports INST [@T]` | an instance's ports, their directions and values, and its parameters |
 | `value @T SIG...` | the value, since when, and the value before |
 | `changes SIG [@A..B]` | every change; counters and toggles folded into one line (`--no-fold`) |
 | `show SIG... [@A..B]` | a table: a row per cycle, a column per signal; repeated rows folded (`--no-fold`) |
