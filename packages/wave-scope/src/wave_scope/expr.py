@@ -303,8 +303,74 @@ class _Parser:
         return Op("{}", parts)
 
 
+# ---- VHDL conditions ----------------------------------------------------------------------
+
+VHDL_HINT = re.compile(
+    r"/=|(?<![=!<>|])=(?![=>])|'[01uxzwlhUXZWLH-]'"
+    r"|\b(and|or|not|xor|nand|nor|xnor|downto|mod|rem|rising_edge|falling_edge)\b"
+    r'|\b[xXoObB]"[^"]*"|"[01_uxzUXZ-]+"', re.IGNORECASE)
+VHDL_WORDS = {"and": "&&", "or": "||", "not": "!", "xor": "^", "mod": "%", "rem": "%",
+              "xnor": "~^"}
+VHDL_TOKEN = re.compile(r"""
+      (?P<str>[xXoObB]?"[^"]*")
+    | (?P<chr>'[01uxzwlhUXZWLH-]')
+    | (?P<range>\(\s*(\d+)\s+(downto|to)\s+(\d+)\s*\))
+    | (?P<name>[A-Za-z_][\w.]*)
+    | (?P<ne>/=)
+    | (?P<cmp><=|>=|==|!=|=>)
+    | (?P<eq>=)
+    | (?P<other>.)
+""", re.VERBOSE | re.DOTALL)
+CHR = {"0": "1'b0", "1": "1'b1", "l": "1'b0", "h": "1'b1", "z": "1'bz"}
+
+
+def from_vhdl(text: str) -> str:
+    """A VHDL condition as the Verilog this evaluator reads: = /= and or not, '1',
+    "0101", x"1f", v(3 downto 0), v(2), rising_edge(clk). Verilog passes as it is."""
+    if not VHDL_HINT.search(text):
+        return text
+    out, prev_name = [], False
+    for m in VHDL_TOKEN.finditer(text):
+        kind, tok = m.lastgroup, m.group()
+        if kind == "other" and tok.isspace():
+            out.append(tok)
+            continue
+        if kind == "str":
+            base, digits = (tok[0].lower(), tok[2:-1]) if tok[0] != '"' else ("b", tok[1:-1])
+            digits = digits.replace("_", "")
+            bits = {"b": 1, "o": 3, "x": 4}[base] * len(digits)
+            out.append(f"{bits}'{'h' if base == 'x' else base}{digits.lower()}")
+        elif kind == "chr":
+            out.append(CHR.get(tok[1].lower(), "1'bx"))
+        elif kind == "range" and prev_name:
+            while out and out[-1].isspace():
+                out.pop()
+            hi, d, lo = m.group(4), m.group(5), m.group(6)
+            out.append(f"[{hi}:{lo}]" if d == "downto" else f"[{lo}:{hi}]")
+        elif kind == "name":
+            low = tok.lower()
+            if low in VHDL_WORDS:
+                out.append(f" {VHDL_WORDS[low]} ")
+            elif low in ("rising_edge", "falling_edge"):
+                out.append("$rose" if low == "rising_edge" else "$fell")
+            elif low in ("nand", "nor"):
+                raise QueryError(f"{tok}: write it as not (a and b)")
+            else:
+                out.append(tok)
+        elif kind == "ne":
+            out.append("!=")
+        elif kind == "eq":
+            out.append("==")
+        else:
+            out.append(tok)
+        prev_name = kind == "name" and tok.lower() not in VHDL_WORDS
+    text = "".join(out)
+    # an index in parentheses after a name: v(3) -> v[3]
+    return re.sub(r"(?<=[\w\]])\(\s*(\d+)\s*\)", r"[\1]", text)
+
+
 def parse(text: str):
-    p = _Parser(tokenize(text))
+    p = _Parser(tokenize(from_vhdl(text)))
     e = p.expr()
     if p.i != len(p.t):
         raise QueryError(f"unexpected {p.t[p.i][1]!r} in the condition")

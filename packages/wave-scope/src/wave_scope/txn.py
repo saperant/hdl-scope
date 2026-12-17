@@ -31,8 +31,8 @@ class Iface:
 
     @property
     def name(self) -> str:
-        p = self.prefix.rstrip("_") or "(no prefix)"
-        return f"{self.scope}.{p}"
+        p = self.prefix.rstrip("_")
+        return f"{self.scope}.{p}" if p else self.scope
 
 
 def find(tr: Trace) -> list[Iface]:
@@ -59,9 +59,16 @@ def find(tr: Trace) -> list[Iface]:
             # data: the names after the prefix; a prefix of one or two letters (a_, s_)
             # claims only names whose rest is also a known payload word, to keep a_valid
             # from taking every a_ signal of a module
-            data = [x for k, x in sorted(names.items())
-                    if p and k.startswith(p + sep) and x.width and not HANDSHAKE.search(k)
-                    and (len(p) > 2 or _payload(k[len(p + sep):]))]
+            if p:
+                data = [x for k, x in sorted(names.items())
+                        if (k.startswith(p + sep) or k == p) and x.width
+                        and not HANDSHAKE.search(k)
+                        and (len(p) > 2 or k == p or _payload(k[len(p + sep):]))]
+            elif len(names) <= 16:  # a bare valid: a record (req.valid) or a small block
+                data = [x for k, x in sorted(names.items()) if x.width
+                        and not HANDSHAKE.search(k)]
+            else:
+                data = []
             out.append(Iface(scope, p + sep, v, ready, data, last))
     return out
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 
@@ -285,8 +286,33 @@ def _build(args) -> query.Result:
     r.lines.append(f"indexed {s['vars']} names of {s['signals']} signals, {s['changes']} "
                    f"changes from {trace} into {out} in "
                    f"{s['seconds']:.1f}s{cyc}")
+    dropped = _vcd_dropped(trace)
+    if dropped:
+        s["dropped"] = dropped
+        r.lines.append(f"note: the VCD says {len(dropped)} signals were left out of it "
+                       f"({', '.join(dropped[:4])}{', ...' if len(dropped) > 4 else ''}): "
+                       "GHDL writes no enums or records to a VCD; dump with --wave=FILE.ghw "
+                       "or --fst=FILE.fst for every signal")
     r.records.append(s)
     return r
+
+
+def _vcd_dropped(trace: str) -> list[str]:
+    """The signals a VCD's header says it left out (GHDL: `$comment x is not handled $end`)."""
+    if not trace.lower().endswith(".vcd"):
+        return []
+    out = []
+    try:
+        with open(trace, errors="replace") as f:
+            for line in f:
+                if "$enddefinitions" in line:
+                    break
+                m = re.search(r"\$comment\s+(\S+) is not handled", line)
+                if m:
+                    out.append(m.group(1))
+    except OSError:
+        return []
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

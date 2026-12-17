@@ -211,9 +211,11 @@ class Trace:
 
     def enum_value(self, label: str, prefer: list[int] = ()) -> int | None:
         """The value of an enum label: in the enums of the signals preferred, else in any."""
-        for sids in (list(prefer), list(self.enums)):
+        for sids, fold in ((list(prefer), False), (list(self.enums), False),
+                           (list(prefer), True), (list(self.enums), True)):
+            # exact first; then without case, as VHDL's labels are (GHW stores them lower)
             vals = {val for sid in sids for val, lab in self.enums.get(sid, {}).items()
-                    if lab == label}
+                    if lab == label or (fold and lab.lower() == label.lower())}
             if len(vals) == 1:
                 return vals.pop()
             if len(vals) > 1:
