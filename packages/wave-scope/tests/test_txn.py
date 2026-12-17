@@ -114,3 +114,48 @@ def test_latency_paired_by_id(run, conventions):
     assert out[0].split() == ["#0", "@1", "->", "@7", "6", "cycles", "ar_id=1"]
     assert out[1].split() == ["#1", "@2", "->", "@4", "2", "cycles", "ar_id=2"]
     assert "paired by ar_id/r_id" in out[-1]
+
+
+@pytest.fixture
+def axi(run, tmp_path):
+    sigs = {"s_axi_arvalid": 1, "s_axi_arready": 1, "s_axi_arid": 2, "s_axi_araddr": 8,
+            "s_axi_arlen": 8, "s_axi_rvalid": 1, "s_axi_rready": 1, "s_axi_rid": 2,
+            "s_axi_rdata": 8, "s_axi_rresp": 2, "s_axi_rlast": 1}
+    z = dict.fromkeys(sigs, 0)
+    rows = [dict(z) for _ in range(14)]
+    rows[2].update(s_axi_arvalid=1, s_axi_arready=1, s_axi_arid=1, s_axi_araddr=0x10,
+                   s_axi_arlen=1)  # 2 beats asked
+    rows[3].update(s_axi_arvalid=1, s_axi_arready=1, s_axi_arid=2, s_axi_araddr=0x40,
+                   s_axi_arlen=0)  # 1 beat
+    r = dict(s_axi_rvalid=1, s_axi_rready=1)
+    rows[5].update(r, s_axi_rid=2, s_axi_rdata=0xaa, s_axi_rlast=1, s_axi_rresp=2)
+    rows[7].update(r, s_axi_rid=1, s_axi_rdata=0x01)
+    rows[8].update(r, s_axi_rid=1, s_axi_rdata=0x02)
+    rows[9].update(r, s_axi_rid=1, s_axi_rdata=0x03, s_axi_rlast=1)  # one beat too many
+    trace = tmp_path / "axi.vcd"
+    trace.write_text(_vcd(sigs, rows))
+    db = tmp_path / "axi.db"
+    assert run("build", "--trace", trace, "--out", db, "--clock", "t.clk")[0] == 0
+    return db
+
+
+def test_axi_bursts(run, axi):
+    code, out, _ = run("txn", "--db", axi, "s_axi_r", "@0..", "--bursts", "--fail")
+    lines = out.splitlines()
+    assert code == 3  # an error response
+    assert lines[0].split()[:5] == ["#0", "@4..4", "1", "beat", "s_axi_rid=2"]
+    assert "s_axi_rresp=SLVERR" in lines[0] and "s_axi_rdata=[0xaa]" in lines[0]
+    assert "s_axi_rdata=[0x1 0x2 0x3]" in lines[1] and "3 beats" in lines[1]
+    assert lines[-1] == ("t.s_axi_r: 2 bursts, beats min 1 max 3 mean 2.00; "
+                         "1 with an error response")
+
+
+def test_axi_read_latency_checks_burst_length(run, axi):
+    code, out, _ = run("txn", "--db", axi, "s_axi_ar", "@0..", "--to", "s_axi_r", "--fail")
+    lines = out.splitlines()
+    assert code == 3
+    assert lines[0].split()[:6] == ["#0", "@1", "->", "@8", "7", "cycles"]
+    assert "(3 beats, s_axi_arlen says 2)" in lines[0]
+    assert "(1 beat; s_axi_rresp=SLVERR)" in lines[1]
+    assert lines[-1] == ("  rule #0 @1: s_axi_arlen=1 asks for 2 beats, the burst ending @8 "
+                         "has 3")

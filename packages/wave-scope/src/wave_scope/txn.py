@@ -191,7 +191,8 @@ def _listing(tr: Trace, r: Result) -> Result:
 
 def txn(tr: Trace, name: str | None, rng: str | None, radix: str, limit: int,
         to: str | None = None, valid: str | None = None, ready: str | None = None,
-        data: list[str] | None = None, expect: str | None = None) -> Result:
+        data: list[str] | None = None, expect: str | None = None,
+        as_bursts: bool = False) -> Result:
     r = Result()
     if valid:
         i = explicit(tr, valid, ready, data or [])
@@ -205,6 +206,9 @@ def txn(tr: Trace, name: str | None, rng: str | None, radix: str, limit: int,
     xs, st = transfers(tr, i, c0, c1, start=0)
     if to:
         return _latency(tr, i, xs, pick(tr, to), c0, c1, limit)
+    if as_bursts:
+        r.findings = bursts(tr, i, xs, radix, limit, r)
+        return r
     shown = 0
     for x in xs:
         if limit and shown >= limit:
@@ -339,10 +343,15 @@ def _latency(tr: Trace, a: Iface, xa: list[Xfer], b: Iface, c0: int, c1: int,
                 first = None
         what = "packet"
     ida, idb = _id_field(a), _id_field(b)
+    bursts: dict[int, Burst] = {}  # by the cycle of a burst's last beat
     if b.last is not None and a.last is None:  # a request, answered by a burst: its end
-        ends = [x for x in xb if x.data.get(_n(b.last)) == 1]
+        for bu in burst_list(b, xb):
+            bursts[bu.end.cycle] = bu
+        ends = [bu.end for bu in bursts.values()]
+        what = "request"
     else:
         ends = xb
+    lenf = _field(a, "len")
     pairs: list[tuple[Xfer, Xfer]] = []
     if ida and idb:
         queues: dict = {}
@@ -359,18 +368,32 @@ def _latency(tr: Trace, a: Iface, xa: list[Xfer], b: Iface, c0: int, c1: int,
         unmatched = len(starts) - len(pairs)
     r = Result()
     lat = []
+    breaks = []
     for k, (s, e) in enumerate(pairs):
         d = e.cycle - s.cycle
         end = s.data.get("end")
         lat.append(d)
+        bu = bursts.get(e.cycle)
+        notes = []
+        if bu is not None:
+            notes.append(f"{bu.beats} beat{'s' if bu.beats > 1 else ''}")
+            want = s.data.get(lenf) if lenf else None
+            if isinstance(want, int) and bu.beats != want + 1:
+                breaks.append(f"#{s.index} @{s.cycle}: {lenf}={want} asks for {want + 1} "
+                              f"beats, the burst ending @{e.cycle} has {bu.beats}")
+                notes[-1] += f", {lenf} says {want + 1}"
+            if bu.resp:
+                notes.append(f"{bu.resp_name}={_resp(bu.resp)}")
         if not limit or k < limit:
             span = f"@{s.cycle}" + (f"..{end}" if end is not None and end != s.cycle else "")
             tag = f"  {ida}={s.data.get(ida)}" if ida and idb else ""
+            extra = f"  ({'; '.join(notes)})" if notes else ""
             r.lines.append(f"{'#' + str(s.index):>5} {span:>10} -> @{e.cycle:<6} "
-                           f"{d} cycles{tag}")
+                           f"{d} cycles{tag}{extra}")
         r.records.append({"index": s.index, "from": s.cycle, "to": e.cycle, "latency": d,
                           **({"last": end} if end is not None else {}),
-                          **({"id": _json(s.data.get(ida))} if ida and idb else {})})
+                          **({"id": _json(s.data.get(ida))} if ida and idb else {}),
+                          **({"beats": bu.beats, "resp": _json(bu.resp)} if bu else {})})
     if limit and len(lat) > limit:
         r.lines.append(f"... {len(lat) - limit} more (--limit 0 shows all)")
     how = f", paired by {ida}/{idb}" if ida and idb else ""
@@ -378,7 +401,95 @@ def _latency(tr: Trace, a: Iface, xa: list[Xfer], b: Iface, c0: int, c1: int,
         r.lines.append(f"{a.name} -> {b.name}: {len(lat)} {what}s{how}, latency min {min(lat)} "
                        f"max {max(lat)} mean {sum(lat) / len(lat):.2f} cycles" +
                        (" (from the packet's first transfer)" if what == "packet" else "") +
+                       (" (to the burst's last beat)" if what == "request" else "") +
                        (f"; {unmatched} without an output by the end" if unmatched else ""))
     else:
         r.lines.append(f"{a.name} -> {b.name}: nothing to pair")
+    for text in breaks[:limit or None]:
+        r.lines.append(f"  rule {text}")
+    if limit and len(breaks) > limit:
+        r.lines.append(f"  ... {len(breaks) - limit} more rule breaks")
+    r.findings = len(breaks)
     return r
+
+
+# ---- bursts ------------------------------------------------------------------------------
+
+RESP = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+
+
+def _resp(v) -> str:
+    return RESP.get(v, str(v)) if isinstance(v, int) else str(v)
+
+
+def _field(i: Iface, word: str) -> str | None:
+    """The data name whose rest after the prefix is word (arlen for word len), if any."""
+    for d in i.data:
+        rest = _n(d)[len(i.prefix):] if _n(d).startswith(i.prefix) else _n(d)
+        if re.fullmatch(rf"t?{word}(_[io]|_in|_out)?", rest, re.I) or \
+                re.fullmatch(rf"[a-z]?{word}(_[io]|_in|_out)?", rest, re.I):
+            return _n(d)
+    return None
+
+
+@dataclass
+class Burst:
+    first: Xfer
+    end: Xfer
+    beats: int
+    index: int
+    resp: int | str | None = None  # the worst non-OKAY response of its beats
+    resp_name: str = "resp"
+
+
+def burst_list(i: Iface, xs: list[Xfer]) -> list[Burst]:
+    """The transfers grouped into bursts (packets) by last."""
+    if i.last is None:
+        return []
+    lastn, respn = _n(i.last), _field(i, "resp")
+    out, cur = [], []
+    for x in xs:
+        cur.append(x)
+        if x.data.get(lastn) == 1:
+            bad = [x.data.get(respn) for x in cur if respn and x.data.get(respn) not in (0, None)]
+            worst = max((b for b in bad if isinstance(b, int)), default=bad[0] if bad else None)
+            out.append(Burst(cur[0], x, len(cur), len(out), worst, respn or "resp"))
+            cur = []
+    return out
+
+
+def bursts(tr: Trace, i: Iface, xs: list[Xfer], radix: str, limit: int, r: Result) -> int:
+    """A line per burst: its beats, its id, its response; returns the bursts with an error
+    response."""
+    if i.last is None:
+        raise QueryError(f"{i.name}: --bursts needs a last signal ({i.prefix}last)")
+    idf = _id_field(i)
+    data = [d for d in i.data if _n(d) not in (_n(i.last), idf, _field(i, "resp"))]
+    bl = burst_list(i, xs)
+    for k, bu in enumerate(bl):
+        if limit and k >= limit:
+            r.lines.append(f"... {len(bl) - limit} more bursts (--limit 0, or a range)")
+            break
+        beats = [x for x in xs if bu.first.cycle <= x.cycle <= bu.end.cycle]
+        tag = f"  {idf}={bu.first.data.get(idf)}" if idf else ""
+        resp = f"  {bu.resp_name}={_resp(bu.resp)}" if bu.resp is not None else ""
+        vals = "  ".join(f"{_n(d)}=[" + " ".join(tr.fmt(d, x.data[_n(d)], radix, both=False)
+                                                 for x in beats[:8])
+                         + (" ...]" if len(beats) > 8 else "]") for d in data)
+        r.lines.append(f"{'#' + str(k):>5} @{bu.first.cycle}..{bu.end.cycle}  "
+                       f"{bu.beats} beat{'s' if bu.beats > 1 else ''}{tag}{resp}  {vals}"
+                       .rstrip())
+        r.records.append({"burst": k, "from": bu.first.cycle, "to": bu.end.cycle,
+                          "beats": bu.beats, "first_transfer": bu.first.index,
+                          **({"id": _json(bu.first.data.get(idf))} if idf else {}),
+                          "resp": _json(bu.resp),
+                          "data": {_n(d): [_json(x.data[_n(d)]) for x in beats] for d in data}})
+    sizes = [bu.beats for bu in bl]
+    errs = sum(1 for bu in bl if bu.resp is not None)
+    if bl:
+        r.lines.append(f"{i.name}: {len(bl)} bursts, beats min {min(sizes)} max {max(sizes)} "
+                       f"mean {sum(sizes) / len(sizes):.2f}"
+                       + (f"; {errs} with an error response" if errs else ""))
+    else:
+        r.lines.append(f"{i.name}: no complete burst")
+    return errs

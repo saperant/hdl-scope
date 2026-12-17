@@ -92,7 +92,10 @@ lines where the protocol broke (valid dropped, or data changed, while stalled). 
 --to u_fir.out` gives the latency from each input (packet, when only the input has `last`)
 to the output it pairs with, by id when both carry one (AXI ar/r). A scoreboard mismatch on
 item N is transfer `#N` here; `--expect FILE` (a transfer a line) compares them all. Name
-odd interfaces yourself: `--valid SIG --ready SIG --data SIG`.
+odd interfaces yourself: `--valid SIG --ready SIG --data SIG`. On AXI, `txn s_axi_r --bursts` lists
+the bursts with their beats, id and response (SLVERR, DECERR), and `txn s_axi_ar --to
+s_axi_r` pairs each read with its burst by id and flags a burst whose beats disagree with
+`arlen`.
 
 ## Checking a hypothesis
 
