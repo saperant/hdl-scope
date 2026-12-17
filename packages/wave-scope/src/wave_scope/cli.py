@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import __version__, db, query
@@ -86,6 +87,12 @@ def parser() -> argparse.ArgumentParser:
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")),
         (("--to",), dict(help="another interface: the latency from each transfer (packet, "
                               "when only this one has last) to the one it pairs with")))
+    add("diff", "this run against another: the first cycle where they differ, and what",
+        (("other",), dict(help="the other run's trace (indexed beside this one) or index")),
+        (("names",), dict(nargs="*", metavar="name",
+                          help="only these signals (default: every one in both)")),
+        (("--first",), dict(action="store_true",
+                            help="only the signals that differ at the first cycle")))
     add("cover", "the values a signal took, cycles in each, transitions; enum states never "
         "reached", (("name",), {}),
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")))
@@ -150,6 +157,14 @@ def _run(args) -> query.Result:
         if name and name.startswith("@"):
             name, rng = rng, name
         return txn(tr, name, rng, args.radix, args.limit, args.to)
+    if args.cmd == "diff":
+        from .diff import diff, open_other
+        other = open_other(tr, args.other, db.find_db(args.db))
+        here = os.path.basename(tr.meta["trace"])
+        there = os.path.basename(other.meta["trace"])
+        if here == there:
+            here, there = "this", "other"
+        return diff(tr, other, args.names, args.first, args.radix, args.limit, (here, there))
     if args.cmd == "cover":
         return query.cover(tr, args.name, args.range, args.radix, args.limit)
     if args.cmd == "toggles":

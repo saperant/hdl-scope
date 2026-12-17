@@ -60,6 +60,13 @@ print beside the number when the trace has them (FST), and conditions take them
 
 `--json` on every command gives records. `--radix dec|bin` changes how vectors print.
 
+## Against a passing run
+
+With a passing run of the same test (an older commit, another seed that passes), `diff
+pass.fst` gives the first cycle where the runs differ and every signal's first difference,
+and says whether an input differs first (a stimulus difference) or the design does. Start
+the loop above from that cycle.
+
 ## Interfaces
 
 `txn` lists the valid/ready interfaces it finds by name; `txn u_fir.in` prints each

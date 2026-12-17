@@ -8,7 +8,11 @@ module tb;
     initial begin
         $dumpfile("icarus.vcd");
         $dumpvars(0, tb);
+`ifdef LATE_RESET  // a stimulus difference for diff's tests: reset released a cycle later
+        repeat (3) @(posedge clk);
+`else
         repeat (2) @(posedge clk);
+`endif
         rst <= 0;
         repeat (60) @(posedge clk);
         $finish;

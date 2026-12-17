@@ -7,6 +7,12 @@ work=$(mktemp -d)
 iverilog -g2012 -o "$work/sim" tb.sv top.sv acc.sv
 (cd "$work" && vvp -n sim >/dev/null)
 mv "$work/icarus.vcd" ../icarus.vcd
+# Two more runs for diff: a design bug (MUTANT) and a stimulus difference (LATE_RESET).
+for def in MUTANT LATE_RESET; do
+    iverilog -g2012 -D"$def" -o "$work/sim" tb.sv top.sv acc.sv
+    (cd "$work" && vvp -n sim >/dev/null)
+    mv "$work/icarus.vcd" "../icarus_$(echo "$def" | tr A-Z a-z).vcd"
+done
 verilator --cc --exe --build --trace-fst -Wno-fatal --Mdir "$work/obj" --top-module top \
     "$PWD/top.sv" "$PWD/acc.sv" "$PWD/tb_verilator.cpp" -o vtop >/dev/null
 (cd "$work" && obj/vtop)

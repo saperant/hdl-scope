@@ -25,7 +25,12 @@ module acc #(parameter int W = 8) (
         end else begin
             case (state_q)
                 IDLE, SUM: if (in_valid) begin
+`ifdef MUTANT  // a design bug for diff's tests: bit 1 of item 7 is dropped
+                    acc_q <= (state_q == IDLE ? '0 : acc_q) + (in_data == 8'd7 ? in_data & ~8'd2
+                                                                              : in_data);
+`else
                     acc_q <= (state_q == IDLE ? '0 : acc_q) + in_data;
+`endif
                     state_q <= in_last ? EMIT : SUM;
                 end
                 EMIT: if (out_ready) state_q <= IDLE;
