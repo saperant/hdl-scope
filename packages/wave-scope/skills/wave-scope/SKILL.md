@@ -30,6 +30,14 @@ value at `@N`, and the values that loaded it are at the cycle before. `@reset` i
 cycle out of reset (`@reset+3`, `--in @reset..`). `@125ns` is a time. A failing
 test usually reports a time, so convert with `value @125ns SIG`, which shows `since @N`.
 
+## With the design: why
+
+If the project has a slang-scope index, build with it: `wave-scope build --trace T --index
+.slang-scope/index.db`. Then `why SIG @N` names the assignment that drove the value, the
+branch taken and what it read, and `why-not SIG == V @N` the condition that kept the
+value you expected from being assigned. Follow the `reads` one step back with another
+`why`, or `--depth 2`. This replaces most of the loop below.
+
 ## The loop for a failure
 
 1. Find where the bad value first appeared: `changes SIG` (folded counters make long

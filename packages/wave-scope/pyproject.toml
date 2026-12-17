@@ -9,11 +9,18 @@ license-files = ["LICENSE"]
 authors = [{ name = "Saku Rantamäki" }]
 dependencies = ["pywellen>=0.25"]
 
+[project.optional-dependencies]
+# why, why-not, unmatched: the elaborated design from slang-scope's index
+design = ["slang-scope>=0.4"]
+
 [project.scripts]
 wave-scope = "wave_scope.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "slang-scope>=0.4"]
+
+[tool.uv.sources]
+slang-scope = { git = "https://github.com/saperant/slang-scope" }
 
 [build-system]
 requires = ["hatchling"]

@@ -5,8 +5,8 @@ in a few grep-style lines. It is a sibling of [slang-scope](../slang-scope) (Sys
 and [vhdl-scope](../vhdl-scope) (VHDL). They answer "what can drive this signal"; wave-scope
 answers "what did drive it, in this run, at this cycle".
 
-Status (2026-12-10): phase 1 is built (README.md): the trace index, `status`, `signals`,
-`value`, `changes`, `when`. This file is the proposal and what is open.
+Status (2026-12-17): phases 1 to 5 are built (README.md); phase 6 (VHDL) is open. This file
+is the proposal and what is open.
 
 ## The problem
 

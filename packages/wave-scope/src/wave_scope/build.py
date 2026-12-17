@@ -82,7 +82,7 @@ def _keep(path: str, name: str, scopes: list[str]) -> bool:
 
 def build(trace: str, out: str, clock: str | None = None, reset: str | None = None,
           edge: str = "pos", scopes: list[str] | None = None, start_at: str | None = None,
-          stop_at: str | None = None) -> dict:
+          stop_at: str | None = None, design: str | None = None) -> dict:
     """Index a trace; returns what the build found, for the summary line.
 
     scopes: index only the signals under these scopes (clocks and resets always).
@@ -179,6 +179,7 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
         "reset": rst[0] if rst else "", "reset_active": str(rst[1]) if rst else "",
         "reset_end": str(rst[2]) if rst else "", "reset_arg": reset or "",
         "scopes": " ".join(scopes or []), "from": start_at or "", "to": stop_at or "",
+        "design": design or "",
     }
     con.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
     db.finish(con, out)

@@ -8,7 +8,9 @@ wave-scope says what a signal *did* in a run. The goal (PLAN.md) is to answer "w
 signal have this value at this cycle", joining the trace with the scope tools' elaborated
 design.
 
-Status: phase 1 of PLAN.md, the trace index and the queries on values. `why` comes next.
+Status: PLAN.md's phases 1 to 5 for Verilog and SystemVerilog: the trace index, the queries
+on values, the join with slang-scope's elaborated design (`why`, `why-not`, `unmatched`),
+`diff` between runs and `txn` on interfaces. VHDL (vhdl-scope) is still to come.
 
 ```
 $ wave-scope build --trace verilator.fst
@@ -40,6 +42,37 @@ $ wave-scope when 'out_valid && !out_ready'
 @53
 3 runs, 3 cycles in all
 ```
+
+## Why
+
+With slang-scope's index of the design (`slang-scope build -f files.f --top top`, then
+`wave-scope build --trace T --index .slang-scope/index.db`), `why` says which assignment
+drove a value, which if / case branch was taken, and what it read, evaluated from the trace:
+
+```
+$ wave-scope why u_acc.acc_q @12
+top.u_acc.acc_q = 0x1a @12 (since @12; before 0x12)
+  <- always_ff posedge clk @11, rtl/acc.sv:32: acc_q <= (state_q == IDLE ? '0 : acc_q) + in_data;  [taken]
+       else of if (rst): true
+       case (state_q) IDLE, SUM: true
+       if (in_valid): true
+       reads @11: acc_q = 0x12, in_data = 0x8
+       conditions read @11: state_q = SUM (0x1), in_valid = 1, rst = 0
+  -- always_ff posedge clk @11, rtl/acc.sv:24: acc_q <= '0;  [not taken]
+       if (rst): false
+
+$ wave-scope why-not state_q == IDLE @6
+...
+  -- always_ff posedge clk @5, rtl/acc.sv:36: EMIT: if (out_ready) state_q <= IDLE;  [not taken]  (assigns IDLE)
+       case (state_q) EMIT: true
+       if (out_ready): false
+```
+
+A register's value at `@N` is explained by the edge that loaded it, from the values of the
+cycle before; a combinational one from the same cycle; port connections are followed
+through. `--depth N` walks further back through the taken assignment's inputs. `unmatched`
+lists design signals missing from the trace and the reverse. Install with
+`pip install 'wave-scope[design]'`.
 
 ## Cycles and times
 
@@ -75,6 +108,9 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | `txn [IFACE] [@A..B] [--to IFACE]` | interfaces found (`x_valid`/`x_ready`/`x_*`, AXI-Stream `tvalid`); transfers with their data and waits; throughput, stalls, packets; `--to`: latency to another interface |
 | `diff OTHER [SIG...] [--first]` | this run against another trace or index: the first cycle they differ, every signal's first difference, and whether an input (stimulus) or the design differs first |
 | `export SIG... [@A..B] --csv F --vcd F --gtkw F [--marker @T]` | a CSV with a row per cycle, a smaller VCD of those signals, a GTKWave save file with them and a marker |
+| `why SIG @T [--depth N]` | the assignment that drove the value, the branch taken, the values read (with slang-scope) |
+| `why-not SIG == V @T` | every assignment of the signal and the condition that was false |
+| `unmatched` | design signals not in the trace, trace signals not in the design |
 | `cover SIG [@A..B]` | values a signal took, cycles in each, transitions; enum states and transitions never reached |
 | `toggles [PATTERN] [--in @A..B]` | signals that never changed, and bits that never rose or never fell |
 | `glitches [PATTERN] [--in @A..B]` | signals that change more than once within a cycle, and pulses the clock does not see |

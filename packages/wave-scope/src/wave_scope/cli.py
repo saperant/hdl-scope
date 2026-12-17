@@ -59,11 +59,14 @@ def parser() -> argparse.ArgumentParser:
                                help="index only from this time on (e.g. 120us)")),
             (("--to",), dict(dest="stop_at", metavar="TIME",
                              help="index only up to this time")))
+    index = (("--index",), dict(metavar="DB", help="slang-scope's index of the design, for "
+                                                   "why, why-not and unmatched"))
     add("build", "index a VCD or FST trace",
         (("--trace",), dict(required=True, help="the trace file")), clock, reset, edge, *part,
+        index,
         (("--out",), dict(help=f"index to write (default {db.DEFAULT_DB})")))
     add("rebuild", "index the same trace again (after a new simulation run)", clock, reset,
-        edge, *part)
+        edge, *part, index)
     add("status", "what the index holds: trace, signals, clock, whether it is stale")
     add("signals", "names in the trace", (("pattern",), dict(nargs="?")))
     add("value", "the value of signals at a cycle or time, since when, and the one before",
@@ -105,6 +108,20 @@ def parser() -> argparse.ArgumentParser:
         (("--csv",), dict(metavar="FILE")), (("--vcd",), dict(metavar="FILE")),
         (("--gtkw",), dict(metavar="FILE")),
         (("--marker",), dict(metavar="@T", help="the GTKWave marker's place")))
+    design = (("--design",), dict(metavar="DB", help="slang-scope's index (default: the one "
+                                                     "given to build, or the nearest "
+                                                     ".slang-scope/index.db)"))
+    add("why", "why a signal has its value at a cycle: the assignment that drove it, the "
+        "branch taken, the values it read (needs slang-scope)",
+        (("name",), {}), (("at",), dict(help="@CYCLE or @TIME")),
+        (("--depth",), dict(type=int, default=1, help="steps back through the active "
+                                                      "drivers' inputs (default 1)")), design)
+    add("why-not", "why a signal does not have a value at a cycle: the assignments and the "
+        "conditions that were false", (("name",), {}),
+        (("eq",), dict(metavar="==")), (("want",), dict(metavar="VALUE")),
+        (("at",), dict(help="@CYCLE or @TIME")), design)
+    add("unmatched", "design signals not in the trace, and trace signals not in the design",
+        design)
     add("cover", "the values a signal took, cycles in each, transitions; enum states never "
         "reached", (("name",), {}),
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")))
@@ -185,6 +202,18 @@ def _run(args) -> query.Result:
             raise QueryError("export takes one range @A..B")
         return export(tr, names, rng[0] if rng else None, args.csv, args.vcd, args.gtkw,
                       args.marker)
+    if args.cmd in ("why", "why-not", "unmatched"):
+        from . import design as dz
+        if args.cmd == "unmatched":
+            return dz.unmatched(tr, args.design, args.limit)
+        name, at = args.name, args.at
+        if name.startswith("@"):
+            name, at = at, name
+        if args.cmd == "why":
+            return dz.why(tr, name, at, args.depth, args.radix, args.design)
+        if args.eq != "==":
+            raise QueryError("why-not SIG == VALUE @T")
+        return dz.why(tr, name, at, 1, args.radix, args.design, args.want)
     if args.cmd == "cover":
         return query.cover(tr, args.name, args.range, args.radix, args.limit)
     if args.cmd == "toggles":
@@ -208,11 +237,17 @@ def _build(args) -> query.Result:
         scopes = args.scope or (meta.get("scopes") or "").split() or None
         start_at = args.start_at or meta.get("from") or None
         stop_at = args.stop_at or meta.get("to") or None
+        design = args.index or meta.get("design") or None
     else:
         trace, out, clock = args.trace, args.out or args.db or db.DEFAULT_DB, args.clock
         reset, edge = args.reset, args.edge or "pos"
         scopes, start_at, stop_at = args.scope, args.start_at, args.stop_at
-    s = build(trace, out, clock, reset, edge, scopes, start_at, stop_at)
+        design = args.index
+    if design and not os.path.exists(design):
+        raise BuildError(f"--index {design}: no such file (`slang-scope build ...` writes "
+                         ".slang-scope/index.db)")
+    s = build(trace, out, clock, reset, edge, scopes, start_at, stop_at,
+              os.path.abspath(design) if design else None)
     r = query.Result()
     cyc = (f"; {s['cycles']} cycles of {s['clock']}" if s["clock"]
            else "; no clock found, @ takes times (--clock SIG names one)")
