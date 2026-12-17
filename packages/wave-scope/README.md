@@ -47,7 +47,10 @@ $ wave-scope when 'out_valid && !out_ready'
 
 With slang-scope's index of the design (`slang-scope build -f files.f --top top`, then
 `wave-scope build --trace T --index .slang-scope/index.db`), `why` says which assignment
-drove a value, which if / case branch was taken, and what it read, evaluated from the trace:
+drove a value, which if / case branch was taken, and what it read, evaluated from the trace.
+The index also gives a VCD what it lacks: enum labels (`when 'state_q == EMIT'`), port
+directions (`ports`) and which signals are signed (compared and printed with `--radix dec`
+as signed).
 
 ```
 $ wave-scope why u_acc.acc_q @12

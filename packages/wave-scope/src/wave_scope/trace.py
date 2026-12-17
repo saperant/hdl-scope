@@ -41,6 +41,7 @@ class Var:
     hi: int | None = None  # a bit select of the variable, when the name asked for one
     lo: int | None = None
     net: int | None = None  # the net it is one of (var.net); None: its own
+    signed: bool = False  # declared signed (known from a design index or the trace)
 
     @property
     def ident(self) -> int:
@@ -131,8 +132,9 @@ class Trace:
     # ---- names -------------------------------------------------------------------------
 
     def _vars(self, where: str, args: tuple) -> list[Var]:
-        return [Var(p, w, k, s, None, None, n) for p, w, k, s, n in self.con.execute(
-            f"SELECT path, width, kind, sid, net FROM var WHERE {where} ORDER BY path", args)]
+        return [Var(p, w, k, s, None, None, n, bool(sg)) for p, w, k, s, n, sg in
+                self.con.execute(f"SELECT path, width, kind, sid, net, signed FROM var "
+                                 f"WHERE {where} ORDER BY path", args)]
 
     def find(self, name: str) -> list[Var]:
         """Every variable a name can mean: a full path, a unique tail of one, a wildcard."""
@@ -196,9 +198,13 @@ class Trace:
         return self.enums.get(v.sid, {}).get(val)
 
     def fmt(self, v: Var, val: Value | None, radix: str = "hex", both: bool = True) -> str:
-        """A value as printed: an enum's label (with the number, if both), else the number."""
-        num = fmt(val, v.bits, radix)
+        """A value as printed: an enum's label (with the number, if both), else the number.
+        A signed variable in decimal prints negative when its sign bit is set."""
         lab = self.label(v, val)
+        if radix == "dec" and v.signed and v.hi is None and isinstance(val, int) \
+                and v.bits and val >> (v.bits - 1):
+            val = val - (1 << v.bits)
+        num = fmt(val, v.bits, radix)
         if lab is None:
             return num
         return f"{lab} ({num})" if both else lab

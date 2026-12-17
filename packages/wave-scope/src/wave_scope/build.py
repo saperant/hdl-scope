@@ -16,6 +16,7 @@ from .values import encode
 BATCH = 200_000
 RESET_NAME = re.compile(r"(^|_)(rst|reset|areset|aresetn|srst|arst|por)(_?n|_ni|_b|_l|_i|_in)?$",
                         re.IGNORECASE)
+SIGNED_KINDS = {"integer", "int", "shortint", "longint"}  # signed by their type
 CLOCK_NAME = re.compile(r"(clk|clock|(^|_)ck)(_?\d*|_i|_in)?$", re.IGNORECASE)
 
 
@@ -153,10 +154,11 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
         widths.setdefault(sid, width)
         enums.extend(_enum_rows(sid, v))
         scope, _, name = path.rpartition(".")
-        rows.append((path, name, scope, width, str(v.var_type).lower(),
-                     str(v.direction).lower(), sid))
-    con.executemany("INSERT INTO var(path, name, scope, width, kind, direction, sid) "
-                    "VALUES (?,?,?,?,?,?,?)", rows)
+        kind = str(v.var_type).lower()
+        rows.append((path, name, scope, width, kind, str(v.direction).lower(), sid,
+                     int(kind in SIGNED_KINDS)))
+    con.executemany("INSERT INTO var(path, name, scope, width, kind, direction, sid, signed) "
+                    "VALUES (?,?,?,?,?,?,?,?)", rows)
     con.executemany("INSERT OR IGNORE INTO enum VALUES (?,?,?)", enums)
 
     # One representative var per signal; signals in sid order, each one's changes in time
@@ -205,6 +207,8 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
     count += len(batch)
 
     _write_nets(con, digests)
+    if design:
+        _from_design(con, design)
     clk_path, clocks = _pick_clock(con, clock)
     if edge not in ("pos", "neg"):
         raise BuildError(f"--edge {edge}: pos or neg")
@@ -380,3 +384,82 @@ def _write_nets(con, digests: dict[int, str]) -> None:
     con.executemany("UPDATE var SET net=? WHERE sid=?",
                     [(root(sid), sid) for sid in parent])
     con.execute("UPDATE var SET net=sid WHERE net IS NULL")
+
+
+def _design_value(text: str | None) -> int | None:
+    """An enum value as slang-scope stores it: 2'b10, 8'h1f, 5."""
+    if not text:
+        return None
+    t = text.replace("_", "").lower()
+    if "'" in t:
+        _, _, rest = t.partition("'")
+        rest = rest.lstrip("s")
+        try:
+            return int(rest[1:], {"h": 16, "d": 10, "b": 2, "o": 8}[rest[0]])
+        except (KeyError, ValueError):
+            return None
+    try:
+        return int(t)
+    except ValueError:
+        return None
+
+
+def _from_design(con, design: str) -> None:
+    """What the design knows and a trace may not say: which signals are signed, the
+    directions of ports (a VCD has none), and enum labels (a VCD has none). Read straight
+    from slang-scope's SQLite index; the design's tops are matched to the trace scope that
+    holds most of their signals."""
+    import sqlite3
+    try:
+        dz = sqlite3.connect(f"file:{design}?mode=ro", uri=True)
+        insts = dz.execute("SELECT path, body_id, parent FROM inst").fetchall()
+        syms = dz.execute("SELECT body_id, rel, kind, dir, type FROM sym "
+                          "WHERE kind IN ('net', 'var')").fetchall()
+        enums = dz.execute("SELECT type, name, value FROM sym WHERE kind='enum'").fetchall()
+    except sqlite3.Error as e:
+        raise BuildError(f"--index {design}: not a slang-scope index ({e})") from e
+    finally:
+        try:
+            dz.close()
+        except Exception:
+            pass
+    by_body: dict[int, list] = {}
+    for body, rel, _kind, d, typ in syms:
+        by_body.setdefault(body, []).append((rel, d, typ))
+    labels: dict[str, dict[int, str]] = {}
+    for typ, name, value in enums:
+        v = _design_value(value)
+        if typ and v is not None:
+            labels.setdefault(typ, {}).setdefault(v, name)
+    scopes: dict[str, set[str]] = {}
+    for path, in con.execute("SELECT path FROM var"):
+        sc, _, name = path.rpartition(".")
+        scopes.setdefault(sc, set()).add(name)
+    updates, enum_rows = [], []
+    sid_of = dict(con.execute("SELECT path, sid FROM var"))
+    for top, body, parent in insts:
+        if parent is not None:
+            continue
+        names = {rel for rel, _, _ in by_body.get(body, [])}
+        best = max(scopes, key=lambda sc: (len(names & scopes[sc]), len(sc)), default=None)
+        if best is None or not names & scopes[best]:
+            continue
+        for path, ibody, _ in insts:
+            if path != top and not path.startswith(top + "."):
+                continue
+            for rel, d, typ in by_body.get(ibody, []):
+                tp = best + path[len(top):] + "." + rel
+                if tp not in sid_of:
+                    continue
+                signed = 1 if typ and re.search(
+                    r"\bsigned\b|^(int|integer|shortint|longint|byte)\b(?!.*unsigned)",
+                    typ.split("[")[0]) else 0
+                updates.append((d, signed, tp))
+                for v, lab in labels.get(typ, {}).items():
+                    enum_rows.append((sid_of[tp], v, lab))
+    con.executemany("UPDATE var SET direction=CASE WHEN direction IN ('input', 'output', "
+                    "'inout') THEN direction ELSE coalesce(?, direction) END, signed=? "
+                    "WHERE path=?",
+                    [({"in": "input", "out": "output"}.get(d, d), sg, tp)
+                     for d, sg, tp in updates])
+    con.executemany("INSERT OR IGNORE INTO enum VALUES (?,?,?)", enum_rows)

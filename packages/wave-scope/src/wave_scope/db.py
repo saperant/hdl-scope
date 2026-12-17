@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 
 DEFAULT_DB = os.path.join(".wave-scope", "trace.db")
-SCHEMA_VERSION = "4"
+SCHEMA_VERSION = "5"
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -19,7 +19,10 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 -- net: one id for names that are one net though dumped under several ids (a port and the
 -- net it connects to, in Icarus): the same leaf name and width, and the same changes.
 CREATE TABLE var(id INTEGER PRIMARY KEY, path TEXT UNIQUE, name TEXT, scope TEXT,
-                 width INTEGER, kind TEXT, direction TEXT, sid INTEGER, net INTEGER);
+                 width INTEGER, kind TEXT, direction TEXT, sid INTEGER, net INTEGER,
+                 signed INTEGER DEFAULT 0);
+-- signed, a direction a VCD lacks, and enum labels a VCD lacks come from the design index
+-- when the build is given one (build --index).
 
 -- The value of a signal from time t (in the trace's ticks) on. Only real changes are
 -- stored: of several changes at one time the last, and a change to the same value never.

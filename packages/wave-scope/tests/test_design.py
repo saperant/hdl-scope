@@ -66,3 +66,31 @@ def test_no_design(run, indexed, tmp_path, monkeypatch):
     code, _, err = run("why", "--db", indexed[1], "u_acc.acc_q", "@12", "--design",
                        tmp_path / "none.db")
     assert code == 1 and "no slang-scope index" in err
+
+
+def test_build_index_gives_a_vcd_enums_and_directions(run, design, tmp_path):
+    db = tmp_path / "v.db"
+    run("build", "--trace", os.path.join(FIXTURES, "icarus.vcd"), "--out", db,
+        "--index", design)
+    assert run("value", "--db", db, "@5", "state_q")[1].startswith(
+        "tb.dut.u_acc.state_q = EMIT (0x2) @5")
+    assert run("when", "--db", db, "state_q == EMIT")[1].splitlines()[0].startswith("@5..6")
+    ports = run("ports", "--db", db, "u_acc")[1]
+    assert "input   in_data[7:0]" in ports and "output  out_data[7:0]" in ports
+
+
+def test_signed_signals_compare_and_print_signed(run, design, tmp_path):
+    import sqlite3
+    db = tmp_path / "s.db"
+    run("build", "--trace", os.path.join(FIXTURES, "icarus.vcd"), "--out", db)
+    con = sqlite3.connect(db)
+    con.execute("UPDATE var SET signed=1 WHERE path LIKE '%u_acc.acc_q'")
+    con.commit()
+    con.close()
+    # acc_q reaches 0x80 and above: negative once signed
+    neg = run("when", "--db", db, "u_acc.acc_q < 0")[1]
+    pos = run("when", "--db", db, "$unsigned(u_acc.acc_q) >= 128")[1]
+    assert neg and neg == pos
+    first = neg.split()[0].split("..")[0]
+    out = run("value", "--db", db, "--radix", "dec", first, "u_acc.acc_q")[1]
+    assert " = -" in out

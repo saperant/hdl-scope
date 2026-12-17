@@ -38,7 +38,8 @@ If the project has a slang-scope index, build with it: `wave-scope build --trace
 .slang-scope/index.db`. Then `why SIG @N` names the assignment that drove the value, the
 branch taken and what it read, and `why-not SIG == V @N` the condition that kept the
 value you expected from being assigned. Follow the `reads` one step back with another
-`why`, or `--depth 2`. This replaces most of the loop below.
+`why`, or `--depth 2`. This replaces most of the loop below. Building with the index also
+gives a VCD enum labels, port directions and signedness.
 
 ## The loop for a failure
 

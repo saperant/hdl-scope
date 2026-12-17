@@ -380,7 +380,8 @@ def signed(e) -> bool:
     if isinstance(e, Num):
         return e.value.s
     if isinstance(e, Sig):
-        return False  # a trace does not say which vectors are signed
+        # declared signed (from a design index); a part-select is unsigned, as in SV
+        return e.var is not None and e.var.signed and e.var.hi is None
     if isinstance(e, Call):
         if e.fn == "$signed":
             return True
