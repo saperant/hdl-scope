@@ -75,6 +75,10 @@ def parser() -> argparse.ArgumentParser:
     add("ports", "an instance's ports, their directions, and values at a place",
         (("inst",), dict(help="an instance: a full scope path or a unique tail")),
         (("at",), dict(nargs="?", help="@CYCLE or @TIME")))
+    add("glitches", "signals that change more than once within a cycle (pulses the clock "
+        "does not see)",
+        (("pattern",), dict(nargs="?", help="only signals whose path matches")),
+        (("--in",), dict(dest="range", help="only in @A..B")))
     add("xcheck", "signals with x or z bits, from @reset on unless a range is given",
         (("pattern",), dict(nargs="?", help="only signals whose path matches")),
         (("--in",), dict(dest="range", help="only in @A..B (default @reset..)")))
@@ -120,6 +124,8 @@ def _run(args) -> query.Result:
         if inst.startswith("@") and at:
             inst, at = at, inst
         return query.ports(tr, inst, at, args.radix)
+    if args.cmd == "glitches":
+        return query.glitches(tr, args.pattern, args.range, args.limit)
     if args.cmd == "xcheck":
         return query.xcheck(tr, args.pattern, args.range, args.limit)
     if args.cmd == "when":

@@ -41,7 +41,10 @@ test usually reports a time, so convert with `value @125ns SIG`, which shows `si
 3. Look at the block as a whole: `ports u_fir @1041` gives every port of the instance and
    its value; `scopes` lists the instances.
 4. Check the protocol around it: `when 'valid && !ready'`, `when 'state_q == 2' --in @A..B`.
-5. Repeat one step back until a value is wrong for a reason you can see in the RTL.
+5. A value per cycle hides what happens between edges. If a signal seems to change for no
+   reason, or a pulse is missing, `glitches SIG` lists cycles where it changed more than
+   once, and pulses the clock never sampled.
+6. Repeat one step back until a value is wrong for a reason you can see in the RTL.
 
 ## Names and conditions
 

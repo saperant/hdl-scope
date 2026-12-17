@@ -70,6 +70,7 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | `changes SIG [@A..B]` | every change; counters and toggles folded into one line (`--no-fold`) |
 | `show SIG... [@A..B]` | a table: a row per cycle, a column per signal; repeated rows folded (`--no-fold`) |
 | `xcheck [PATTERN] [--in @A..B]` | signals with x or z bits, from `@reset` on: first cycle, how long, how many runs |
+| `glitches [PATTERN] [--in @A..B]` | signals that change more than once within a cycle, and pulses the clock does not see |
 | `when COND [--in @A..B] [--first N]` | the cycles where a condition holds, as runs |
 
 A name is a full path, a unique tail of one (`u_acc.acc_q`, `acc_q`) or a wildcard; a bit

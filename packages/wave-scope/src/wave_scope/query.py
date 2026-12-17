@@ -285,6 +285,69 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
     return r
 
 
+def glitches(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Result:
+    """Signals that change more than once within a cycle: what cycle values do not show."""
+    if not tr.clock:
+        raise QueryError("glitches needs a clock: there are no cycles to look within")
+    t0, t1 = tr.range_ticks(rng)
+    if pattern:
+        cands = tr.find(pattern if any(c in pattern for c in "*?") else f"*{pattern}*")
+    else:
+        cands = tr._vars("1", ())
+    clock_paths = {c[1] for c in tr.clocks}
+    clock_sids = {v.sid for v in tr._vars("1", ()) if v.path in clock_paths}
+    by_sid: dict[int, Var] = {}
+    for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
+        if v.sid not in clock_sids:
+            by_sid.setdefault(v.sid, v)
+    found = []
+    for sid, v in by_sid.items():
+        q = "SELECT t, v FROM chg WHERE sid=?"
+        args: list = [sid]
+        if t0 is not None:
+            q += " AND t>=?"
+            args.append(t0)
+        if t1 is not None:
+            q += " AND t<=?"
+            args.append(t1)
+        per: dict[int, list[str]] = {}
+        before: dict[int, str | None] = {}
+        prev = None
+        for t, val in tr.con.execute(q + " ORDER BY t", args):
+            n = tr.cycle_of(t)
+            if n is not None:
+                if n not in per:
+                    before[n] = prev
+                per.setdefault(n, []).append(val)
+            prev = val
+        multi = {n: vals for n, vals in per.items() if len(vals) > 1}
+        if not multi:
+            continue
+        # a pulse: the value the next edge samples is the one it had before the cycle
+        hidden = [n for n, vals in multi.items() if vals[-1] == before[n]]
+        found.append((min(multi), v, multi, hidden))
+    found.sort(key=lambda f: (f[0], f[1].path))
+    r = Result()
+    for _, v, multi, hidden in found[:limit or None]:
+        cyc = sorted(multi)
+        shown = " ".join(f"@{n}" for n in cyc[:8]) + (" ..." if len(cyc) > 8 else "")
+        tail = ""
+        if hidden:
+            hs = sorted(hidden)
+            tail = "; pulses the clock does not see at " + " ".join(f"@{n}" for n in hs[:8]) \
+                + (" ..." if len(hs) > 8 else "")
+        r.lines.append(f"{v.path}  {len(cyc)} cycle{'s' if len(cyc) != 1 else ''} with more "
+                       f"than one change: {shown}{tail}")
+        r.records.append({"signal": v.path, "cycles": {n: len(multi[n]) for n in cyc},
+                          "hidden": sorted(hidden)})
+    if limit and len(found) > limit:
+        r.lines.append(f"... {len(found) - limit} more (--limit 0 shows all)")
+    if not found:
+        r.lines.append(f"no signal changes more than once within a cycle of {tr.clock} "
+                       f"({len(by_sid)} signals; clocks left out)")
+    return r
+
+
 def scopes(tr: Trace, pattern: str | None, limit: int) -> Result:
     """The instance tree, with how many signals each scope holds."""
     counts: dict[str, list[int]] = {}
@@ -545,4 +608,4 @@ def show(tr: Trace, names: list[str], rng: str | None, radix: str, limit: int,
 
 
 __all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when", "show",
-           "xcheck", "scopes", "ports"]
+           "xcheck", "scopes", "ports", "glitches"]
