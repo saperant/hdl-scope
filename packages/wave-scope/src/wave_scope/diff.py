@@ -17,20 +17,8 @@ def open_other(tr: Trace, other: str, index_path: str) -> Trace:
         return Trace.open(other)
     if not os.path.exists(other):
         raise QueryError(f"no trace or index at {other}")
-    out = os.path.join(os.path.dirname(index_path), "diff",
-                       os.path.basename(other).replace(".", "_") + ".db")
-    fresh = False
-    if os.path.exists(out):
-        try:
-            _, meta = db.read_meta(out)
-            st = os.stat(other)
-            fresh = (meta.get("schema") == db.SCHEMA_VERSION
-                     and meta.get("trace") == os.path.abspath(other)
-                     and meta.get("trace_mtime") == repr(st.st_mtime)
-                     and meta.get("trace_size") == str(st.st_size))
-        except (db.IndexError_, OSError):
-            fresh = False
-    if not fresh:
+    out = db.index_for(other, os.path.join(os.path.dirname(index_path), "diff"))
+    if not db.is_fresh(out, other):
         clock = tr.clock.rpartition(".")[2] if tr.clock else None
         try:
             build(other, out, clock, tr.meta.get("reset_arg") or None,

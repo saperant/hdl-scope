@@ -29,6 +29,8 @@ one of its cycles as `@SIG:N`. To change the default clock:
 value at `@N`, and the values that loaded it are at the cycle before. `@reset` is the first
 cycle out of reset (`@reset+3`, `--in @reset..`). `@125ns` is a time. A failing
 test usually reports a time, so convert with `value @125ns SIG`, which shows `since @N`.
+A checker that samples at a clock edge reports the edge's time: then `value` adds the line
+`@125ns is rising edge 12: a check at that edge saw @11 = ...`. The bad value is at @11.
 
 ## With the design: why
 

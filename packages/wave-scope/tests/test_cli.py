@@ -184,3 +184,44 @@ def test_ports_without_directions(run, tmp_path):
     assert "the trace has no directions" in out[0]
     assert ["port", "in_ready", "0"] in [ln.split() for ln in out]
     assert ["wire?", "out_data[7:0]", "0xa"] in [ln.split() for ln in out]
+
+
+def test_robustness(run, tmp_path):
+    db = tmp_path / "t.db"
+    run("build", "--trace", FST, "--out", db)
+    # a time past the end is an error; a range's end past the end is the end
+    code, _, err = run("value", "--db", db, "@99999ns", "cnt_q")
+    assert code == 1 and "after the end of the trace" in err
+    assert run("show", "--db", db, "cnt_q", "@60..999")[0] == 0
+    # json gives the cycle of since, and what a check at an edge saw
+    rec = json.loads(run("value", "--db", db, "@125ns", "cnt_q", "--json")[1])[0]
+    assert rec["since_cycle"] == 12 and rec["sampled_cycle"] == 11 and rec["sampled"] == 8
+    # a corrupt index is a message, not a traceback
+    junk = write(tmp_path, "junk.db", "not a database")
+    code, _, err = run("status", "--db", junk)
+    assert code == 1 and err.startswith("wave-scope:")
+
+
+def test_stale_warning(run, tmp_path, capsys):
+    import shutil
+    vcd = tmp_path / "c.vcd"
+    shutil.copy(os.path.join(FIXTURES, "icarus.vcd"), vcd)
+    db = tmp_path / "c.db"
+    run("build", "--trace", vcd, "--out", db)
+    assert "warning" not in run("value", "--db", db, "@3", "u_acc.acc_q")[2]
+    with open(vcd, "a") as f:
+        f.write("\n")
+    assert "warning: the trace changed" in run("value", "--db", db, "@3", "u_acc.acc_q")[2]
+
+
+def test_builds_at_once(tmp_path):
+    import subprocess
+    import sys
+    out = str(tmp_path / "same.db")
+    procs = [subprocess.Popen([sys.executable, "-m", "wave_scope.cli", "build", "--trace", FST,
+                               "--out", out], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+             for _ in range(4)]
+    for p in procs:
+        o, e = p.communicate()
+        assert p.returncode == 0 and b"62 cycles" in o, e
+    assert not list(tmp_path.glob("*.tmp"))

@@ -105,8 +105,17 @@ def value(tr: Trace, names: list[str], at: str, radix: str) -> Result:
                 tail.append(f"before {tr.fmt(v, before, radix)}")
             extra = f" ({'; '.join(tail)})" if tail else ""
             r.lines.append(f"{v.shown} = {tr.fmt(v, cur, radix)} {where}{extra}")
+        edge = tr.edge_at(p.tick) if p.tick is not None and tr.clock else None
+        if edge is not None and edge > 0 and cur is not None:
+            seen = tr.at(v, Point(cycle=edge - 1))
+            r.lines.append(f"  {where} is rising edge {edge} of {tr.clock}: a check at that "
+                           f"edge saw @{edge - 1} = {tr.fmt(v, seen, radix)}")
         rec = {"signal": v.shown, "at": where, "value": _json(cur),
-               "since": set_at, "before": _json(before)}
+               "since": set_at, "since_cycle": tr.cycle_of(set_at) if set_at is not None
+               else None, "before": _json(before)}
+        if edge is not None and edge > 0:
+            rec["sampled_cycle"] = edge - 1
+            rec["sampled"] = _json(tr.at(v, Point(cycle=edge - 1)))
         if tr.label(v, cur) is not None:
             rec["label"] = tr.label(v, cur)
         r.records.append(rec)

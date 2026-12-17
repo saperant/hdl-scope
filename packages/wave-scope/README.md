@@ -143,7 +143,11 @@ run.check("req |-> ##[1:4] ack")["failures"]
 run.hint("@125ns", ["u_acc.acc_q"])           # wave-scope lines for a failure report
 ```
 
-Every method returns the records `--json` prints. A cocotb test or a scoreboard can put
+Every method returns the records `--json` prints. A trace's index goes to a `.wave-scope`
+folder beside it (or `index_dir=`, or `$WAVE_SCOPE_CACHE`), named by a hash of the trace's
+path, so the `dump.vcd` of every run folder gets its own and parallel jobs are safe; errors
+are `wave_scope.Error` (`BuildError`, `QueryError`). `run.sampled_cycle(get_sim_time("ps"),
+"ps")` gives the cycle a check at that time saw. A cocotb test or a scoreboard can put
 `hint`'s lines in its failure message, so whoever reads it (an agent or a person) starts
 from the right cycle.
 

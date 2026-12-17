@@ -15,8 +15,8 @@ from __future__ import annotations
 import os
 
 from . import db, query
-from .build import build
-from .trace import Trace
+from .build import BuildError, build
+from .trace import QueryError, Trace
 
 
 class Run:
@@ -60,49 +60,89 @@ class Run:
     def cover(self, name: str, rng: str | None = None) -> dict:
         return query.cover(self.trace, name, rng, "hex", 0).records[0]
 
-    def cycle_at(self, time: str) -> int | None:
-        """The cycle a time falls in: @125ns -> 12."""
+    @property
+    def stale(self) -> bool:
+        """Whether the trace changed after the index was built."""
+        return not db.is_fresh(self.index, self.trace.meta["trace"])
+
+    def cycle_at(self, time: str | int, unit: str | None = None) -> int | None:
+        """The cycle a time falls in: @125ns -> 12 (a time on an edge: the cycle the edge
+        starts; sampled_cycle gives the one a check at that edge saw)."""
+        if not isinstance(time, str):
+            time = f"@{time}{unit or ''}"
         p = self.trace.parse_at(time)
         if p.cycle is not None:
             return p.cycle
         return self.trace.cycle_of(p.tick)
 
     def hint(self, time: str, signals: list[str] = ()) -> list[str]:
-        """wave-scope lines to start from, for a failure at a time on some signals."""
-        n = self.cycle_at(time)
+        """wave-scope lines to start from, for a failure at a time on some signals: each
+        runs as printed (the index named, the signals by their full paths). A time on a
+        clock edge is a check at that edge, which sampled the cycle before it."""
+        n = self.sampled_cycle(time)
         at = f"@{n}" if n is not None else time
-        lead = f"wave-scope --db {self.index}" if self.index != db.DEFAULT_DB else "wave-scope"
+        opt = f" --db {self.index}"
+        paths = []
+        for s in signals:
+            try:
+                paths.append(self.trace.one(s).shown)
+            except QueryError:
+                continue
         lines = []
-        if signals:
-            names = " ".join(signals)
-            lines.append(f"{lead} value {at} {names}")
+        if paths:
+            names = " ".join(paths)
+            lines.append(f"wave-scope value{opt} {at} {names}")
             if n is not None:
-                lines.append(f"{lead} show @{max(n - 8, 0)}..{n} {names}")
-            for s in signals[:3]:
-                lines.append(f"{lead} changes {s} @..{n if n is not None else ''}")
-        lines.append(f"{lead} xcheck")
+                lines.append(f"wave-scope show{opt} @{max(n - 8, 0)}..{n} {names}")
+                if self.trace.meta.get("design"):
+                    lines.append(f"wave-scope why{opt} {paths[0]} {at}")
+            for s in paths[:3]:
+                lines.append(f"wave-scope changes{opt} {s} @..{n if n is not None else ''}")
+        lines.append(f"wave-scope xcheck{opt}")
         return lines
 
+    def sampled_cycle(self, time: str | int, unit: str | None = None) -> int | None:
+        """The cycle a check at a time saw: a time on a rising edge samples the cycle
+        before that edge; any other time falls in its own cycle. A number with a unit
+        (get_sim_time('ps'), 'ps') is taken too."""
+        if not isinstance(time, str):
+            time = f"@{time}{unit or ''}"
+        p = self.trace.parse_at(time)
+        if p.cycle is not None:
+            return p.cycle
+        e = self.trace.edge_at(p.tick)
+        if e is not None:
+            return max(e - 1, 0)
+        return self.trace.cycle_of(p.tick)
 
-def open(path: str, clock: str | None = None, reset: str | None = None) -> Run:  # noqa: A001
-    """A run from an index (.db) or a trace (indexed into .wave-scope/ beside the working
-    directory, reused while the trace is unchanged)."""
+
+def open(path: str, clock: str | None = None, reset: str | None = None,  # noqa: A001
+         index: str | None = None, index_dir: str | None = None,
+         design: str | None = None) -> Run:
+    """A run from an index (.db) or a trace.
+
+    A trace is indexed once and the index reused while the trace is unchanged. The index
+    goes to `index` if given, else into index_dir, $WAVE_SCOPE_CACHE or a .wave-scope folder
+    beside the trace, named after the trace and a hash of its path: traces of one name in
+    several run folders get their own, and processes opening traces at once are safe. An
+    index that `wave-scope build` wrote beside the trace (.wave-scope/trace.db) is used when
+    it is fresh. Raises wave_scope.Error (BuildError, QueryError) when it cannot.
+    """
     if path.endswith(".db"):
         return Run(Trace.open(path), path)
     if not os.path.exists(path):
-        raise FileNotFoundError(path)
-    out = os.path.join(".wave-scope", os.path.basename(path).replace(".", "_") + ".db")
-    try:
+        raise BuildError(f"no trace at {path}")
+    if index is None and index_dir is None and clock is None and reset is None:
+        cli_index = os.path.join(os.path.dirname(os.path.abspath(path)), db.DEFAULT_DB)
+        if db.is_fresh(cli_index, path):
+            return Run(Trace.open(cli_index), cli_index)
+    out = index or db.index_for(path, index_dir)
+    fresh = db.is_fresh(out, path)
+    if fresh and (clock or reset or design):
         _, meta = db.read_meta(out)
-        st = os.stat(path)
-        fresh = (meta.get("schema") == db.SCHEMA_VERSION
-                 and meta.get("trace") == os.path.abspath(path)
-                 and meta.get("trace_mtime") == repr(st.st_mtime)
-                 and meta.get("trace_size") == str(st.st_size)
-                 and (clock is None or meta.get("clock_arg") == clock)
-                 and (reset is None or meta.get("reset_arg") == reset))
-    except (db.IndexError_, OSError):
-        fresh = False
+        fresh = ((clock is None or meta.get("clock_arg") == clock)
+                 and (reset is None or meta.get("reset_arg") == reset)
+                 and (design is None or meta.get("design") == os.path.abspath(design)))
     if not fresh:
-        build(path, out, clock, reset)
+        build(path, out, clock, reset, design=os.path.abspath(design) if design else None)
     return Run(Trace.open(out), out)

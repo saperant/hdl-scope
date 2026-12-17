@@ -19,8 +19,8 @@ RESET_AT = re.compile(r"^@?reset\s*(?:([+-])\s*(\d+))?$", re.IGNORECASE)
 SELECT = re.compile(r"^(.*?)\[(\d+)(?::(\d+))?\]$")
 
 
-class QueryError(Exception):
-    pass
+class QueryError(db.Error):
+    """A question the index cannot answer: an unknown or ambiguous name, a bad place."""
 
 
 @dataclass(frozen=True)
@@ -256,7 +256,12 @@ class Trace:
                                      f"of {self.clock}")
                 return Point(cycle=n)
             return Point(tick=int(num))
-        return Point(tick=self.ticks(Fraction(num), unit, text))
+        t = self.ticks(Fraction(num), unit, text)
+        if t > self.end:
+            raise QueryError(f"{text}: after the end of the trace ({self.fmt_tick(self.end)})")
+        if t < 0:
+            raise QueryError(f"{text}: before the start of the trace")
+        return Point(tick=t)
 
     def ticks(self, value: Fraction, unit: str, text: str = "") -> int:
         mine = UNITS.get(self.unit)
@@ -279,6 +284,11 @@ class Trace:
             exp += 3
         name = {v: k for k, v in UNITS.items()}[exp]
         return f"{val}{name}"
+
+    def edge_at(self, t: int) -> int | None:
+        """The number of the rising edge at exactly time t, if there is one."""
+        i = bisect.bisect_left(self.edges, t)
+        return i if i < len(self.edges) and self.edges[i] == t else None
 
     def cycle_of(self, t: int) -> int | None:
         """The cycle a change at time t is first seen in (None before the first edge)."""
@@ -374,7 +384,12 @@ class Trace:
         def tick(part: str, is_end: bool) -> int | None:
             if not part.strip():
                 return None
-            p = self.parse_at(part)
+            try:
+                p = self.parse_at(part)
+            except QueryError:
+                if not is_end:
+                    raise
+                return None  # a range's end past the run: to the end
             if p.cycle is None:
                 return p.tick
             if not is_end:

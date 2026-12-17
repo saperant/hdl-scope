@@ -23,7 +23,7 @@ def test_a_design_difference(run, tmp_path):
     assert out[-1].startswith("no input differs at that cycle: the difference starts in the "
                               "design (look at tb.dut.u_acc.acc_q @11")
     # the other run's index is kept beside this one, and reused
-    assert (tmp_path / "idx" / "diff" / "icarus_mutant_vcd.db").exists()
+    assert list((tmp_path / "idx" / "diff").glob("icarus_mutant_vcd-*.db"))
 
 
 def test_a_stimulus_difference(run, tmp_path):

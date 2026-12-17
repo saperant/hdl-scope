@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 
 from . import __version__, db, query
@@ -147,6 +148,9 @@ def _run(args) -> query.Result:
     if args.cmd in ("build", "rebuild"):
         return _build(args)
     tr = Trace.open(args.db, args.domain)
+    if not db.is_fresh(db.find_db(args.db), tr.meta["trace"]):
+        print("wave-scope: warning: the trace changed after this index was built (or is "
+              "gone); answers are from the old run: `wave-scope rebuild`", file=sys.stderr)
     if args.cmd == "status":
         return query.status(tr)
     if args.cmd == "signals":
@@ -266,8 +270,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         res = _run(args)
-    except (QueryError, BuildError, db.IndexError_) as e:
+    except db.Error as e:
         print(f"wave-scope: {e}", file=sys.stderr)
+        return 1
+    except sqlite3.Error as e:
+        print(f"wave-scope: the index cannot be read ({e}); `wave-scope rebuild`",
+              file=sys.stderr)
         return 1
     if getattr(args, "json", False):
         print(json.dumps(res.records, indent=1))

@@ -18,8 +18,8 @@ RESET_NAME = re.compile(r"(^|_)(rst|reset|areset|aresetn|srst|arst|por)(_?n|_ni|
 CLOCK_NAME = re.compile(r"(clk|clock|(^|_)ck)(_?\d*|_i|_in)?$", re.IGNORECASE)
 
 
-class BuildError(Exception):
-    pass
+class BuildError(db.Error):
+    """A trace that cannot be indexed: missing, unreadable, incomplete, or a bad option."""
 
 
 def _sid(ref: object) -> int:
@@ -85,21 +85,46 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
           stop_at: str | None = None, design: str | None = None) -> dict:
     """Index a trace; returns what the build found, for the summary line.
 
+    The index is written to a temporary file and moved into place when complete, so a
+    failed build leaves the old index (and no temporary file), and builds at once are safe.
+    """
+    pending: list = []
+    try:
+        return _build(pending, trace, out, clock, reset, edge, scopes, start_at, stop_at,
+                      design)
+    except (KeyboardInterrupt, SystemExit):
+        for con, tmp in pending:
+            db.abandon(con, tmp)
+        raise
+    except db.Error:
+        for con, tmp in pending:
+            db.abandon(con, tmp)
+        raise
+    except BaseException as e:  # the reader's own errors, a Rust panic included
+        for con, tmp in pending:
+            db.abandon(con, tmp)
+        raise BuildError(f"cannot read {trace}: {type(e).__name__}: {e} (an incomplete "
+                         "trace? the simulator may still be writing it)") from e
+
+
+def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | None,
+           edge: str, scopes: list[str] | None, start_at: str | None, stop_at: str | None,
+           design: str | None) -> dict:
+    """build's work; the connection and temporary file go into pending for clean-up.
+
     scopes: index only the signals under these scopes (clocks and resets always).
     start_at, stop_at: index only this window of time (the value at its start kept).
     """
     if not os.path.exists(trace):
         raise BuildError(f"no trace at {trace}")
     start = time.monotonic()
-    try:
-        w = pywellen.Waveform(trace)
-    except Exception as e:  # the reader's own message names the problem
-        raise BuildError(f"cannot read {trace}: {e}") from e
+    w = pywellen.Waveform(trace)
 
     factor, unit = _unit(w.timescale)
     t_from = _time_arg(start_at, factor, unit) if start_at else None
     t_to = _time_arg(stop_at, factor, unit) if stop_at else None
-    con = db.create(out)
+    con, tmp = db.create(out)
+    pending.append((con, tmp))
     vars_ = [v for v in w.all_vars()
              if _keep(v.full_name, v.full_name.rpartition(".")[2], scopes or [])]
     if not vars_:
@@ -182,7 +207,8 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
         "design": design or "",
     }
     con.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
-    db.finish(con, out)
+    db.finish(con, tmp, out)
+    pending.clear()
     return {"vars": len(rows), "signals": len(reps), "changes": count, "clock": clk_path,
             "reset": rst[0] if rst else None,
             "clocks": clocks, "cycles": n_edges, "seconds": time.monotonic() - start,

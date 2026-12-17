@@ -29,8 +29,9 @@ def test_window(run, tmp_path):
         a = run("value", "--db", full, f"@{t}", "u_acc.acc_q")[1].split(" (")[0]
         b = run("value", "--db", part, f"@{t}", "u_acc.acc_q")[1].split(" (")[0]
         assert a == b, t
-    # nothing after the window: only the value carried into the range
-    assert len(run("changes", "--db", part, "tick_q", "@450ns..")[1].splitlines()) == 1
+    # nothing after the window
+    code, _, err = run("changes", "--db", part, "tick_q", "@450ns..")
+    assert code == 1 and "after the end of the trace (400ns)" in err
     # rebuild keeps the window
     assert "only 200ns..400ns" in (run("rebuild", "--db", part), run("status", "--db",
                                                                         part)[1])[1]
