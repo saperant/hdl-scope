@@ -364,7 +364,7 @@ def ports(tr: Trace, inst: str, at: str | None, radix: str) -> Result:
             rec["value"] = _json(val)
         r.lines.append(line.rstrip())
         r.records.append(rec)
-    for path, name, width, kind, direction, sid in params:
+    for path, name, width, _kind, _dir, sid in params:
         v = Var(path, width, "", sid)
         val = tr.at(v, Point(tick=tr.end))
         r.lines.append(f"  param   {name} = {fmt(val, None, 'dec')}")
