@@ -130,7 +130,7 @@ decimal is 32 bits and signed. Functions: `$signed $unsigned $isunknown $onehot 
 $countones`, and over cycles `$past(e[, n]) $rose $fell $stable $changed`. A value with x
 or z bits makes a comparison unknown (unless known bits already differ), which neither holds
 nor is hidden: `when` reports how long the condition was unknown; `===` and `$isunknown`
-find x. Every command takes `--json`. With `--fail` a command exits with status 3 when it has findings: failed
+find x. Every command takes `--json` (its records) or `--envelope` (one object: tool version, command, exit status, findings, error, records and the text lines). With `--fail` a command exits with status 3 when it has findings: failed
 checks (`check`, `--strict` also fails attempts still open at the end), signals with x
 (`xcheck`), differences (`diff`), glitches (`glitches`): a CI job can run them as tests.
 

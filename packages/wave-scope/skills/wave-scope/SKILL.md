@@ -74,7 +74,7 @@ types) compare signed and print negative with `--radix dec`.
 
 `--fail` makes `check`, `xcheck`, `diff` and `txn` exit 3 when they find something, for CI.
 
-`--json` on every command gives records. `--radix dec|bin` changes how vectors print.
+`--json` on every command gives records; `--envelope` wraps them with the version, the command, the exit status and any error, as JSON on stdout. `--radix dec|bin` changes how vectors print.
 
 ## Against a passing run
 

@@ -240,3 +240,18 @@ def test_a_trace_without_timescale_takes_ticks(run, tmp_path):
     assert "give its ticks: @15t" in run("value", "--db", db, "@15ns", "clk")[2]
     out = run("value", "--db", db, "@15t", "clk")[1].splitlines()
     assert out[0] == "t.clk = 1 @15t (since @1; before 0)"
+
+
+def test_envelope(run, indexed):
+    import wave_scope
+    code, out, _ = run("value", "--db", indexed[1], "@5", "state_q", "--envelope")
+    env = json.loads(out)
+    assert code == 0 and env["tool"] == "wave-scope" and env["version"] == wave_scope.__version__
+    assert env["command"] == "value" and env["exit"] == 0 and env["error"] is None
+    assert env["records"][0]["signal"].endswith("state_q") and env["text"]
+    code, out, err = run("value", "--db", indexed[1], "@5", "nope", "--envelope")
+    env = json.loads(out)
+    assert code == 1 and env["exit"] == 1 and "nope" in env["error"] and not err
+    code, out, _ = run("check", "--db", indexed[1], "--envelope", "--fail", "in_valid")
+    env = json.loads(out)
+    assert code == 3 and env["exit"] == 3 and env["findings"] > 0

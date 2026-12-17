@@ -35,10 +35,13 @@ def parser() -> argparse.ArgumentParser:
     common.add_argument("--domain", metavar="CLOCK",
                         help="count cycles of another clock of the index (SIG, SIG:neg)")
     common.add_argument("--json", action="store_true", help="print JSON records")
+    common.add_argument("--envelope", action="store_true",
+                        help="print one JSON object: the records with the tool version, "
+                             "the command, its findings and exit status; errors too")
     common.add_argument("--fail", action="store_true",
                         help="exit with status 3 when there are findings: failed checks "
                              "(check), signals with x (xcheck), differences (diff), "
-                             "glitches (glitches); for CI")
+                             "glitches (glitches), protocol breaks and mismatches (txn); for CI")
     common.add_argument("--limit", type=int, default=60,
                         help="maximum result rows, 0 = no limit (default 60)")
     common.add_argument("--radix", choices=["hex", "dec", "bin"], default="hex",
@@ -290,24 +293,39 @@ def main(argv: list[str] | None = None) -> int:
     if not args.cmd:
         p.print_help()
         return 2
+    env = getattr(args, "envelope", False)
     try:
         res = _run(args)
-    except db.Error as e:
-        print(f"wave-scope: {e}", file=sys.stderr)
+    except (db.Error, sqlite3.Error) as e:
+        msg = str(e) if isinstance(e, db.Error) else \
+            f"the index cannot be read ({e}); `wave-scope rebuild`"
+        if env:
+            print(json.dumps(_envelope(args, argv, None, 1, msg), indent=1))
+        else:
+            print(f"wave-scope: {msg}", file=sys.stderr)
         return 1
-    except sqlite3.Error as e:
-        print(f"wave-scope: the index cannot be read ({e}); `wave-scope rebuild`",
-              file=sys.stderr)
-        return 1
-    if getattr(args, "json", False):
+    code = 3 if getattr(args, "fail", False) and res.findings else 0
+    if env:
+        print(json.dumps(_envelope(args, argv, res, code), indent=1))
+    elif getattr(args, "json", False):
         print(json.dumps(res.records, indent=1))
     else:
         for line in res.lines:
             print(line)
-    if getattr(args, "fail", False) and res.findings:
-        return 3
-    return 0
+    return code
 
+
+ENVELOPE_SCHEMA = 1  # bumped when a field of the envelope changes meaning
+
+
+def _envelope(args, argv, res, code: int, error: str | None = None) -> dict:
+    """The --envelope object: what ran, with which tool, and what it found."""
+    return {"tool": "wave-scope", "version": __version__, "schema": ENVELOPE_SCHEMA,
+            "command": args.cmd, "argv": list(sys.argv[1:] if argv is None else argv),
+            "db": getattr(args, "db", None), "exit": code, "error": error,
+            "findings": res.findings if res is not None else None,
+            "records": res.records if res is not None else [],
+            "text": res.lines if res is not None else []}
 
 if __name__ == "__main__":
     sys.exit(main())
