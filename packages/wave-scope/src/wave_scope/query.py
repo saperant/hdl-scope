@@ -37,7 +37,8 @@ def status(tr: Trace) -> Result:
         period = ""
         if len(tr.edges) > 1:
             period = f", period {tr.fmt_tick(tr.edges[1] - tr.edges[0])}"
-        r.lines.append(f"cycles: {len(tr.edges)} rising edges of {tr.clock}{period}; "
+        kind = "rising" if tr.edge == "pos" else "falling"
+        r.lines.append(f"cycles: {len(tr.edges)} {kind} edges of {tr.clock}{period}; "
                        f"@N is cycle N")
     else:
         r.lines.append("cycles: no clock found; @ takes a time (@120ns) or ticks "
@@ -46,9 +47,15 @@ def status(tr: Trace) -> Result:
         level = "high" if m.get("reset_active") == "1" else "low"
         r.lines.append(f"reset: {tr.reset}, active {level}, released "
                        f"{tr.fmt_point(tr.reset_point())} (@reset)")
-    others = [c for c in m.get("clocks", "").split() if c != tr.clock]
+    others = []
+    for cid, path, edge in tr.clocks:
+        if path == tr.clock or edge != "pos":
+            continue
+        n = len(tr.clock_edges(cid))
+        others.append(f"{path} ({n} cycles)")
     if others:
-        r.lines.append("other clocks: " + " ".join(others))
+        r.lines.append("other clocks: " + ", ".join(others) +
+                       "; @SIG:N names their cycles, --domain SIG counts in one")
     r.records.append({"trace": m["trace"], "format": m["format"], "names": n_vars,
                       "signals": n_sig, "changes": n_chg, "unit": m["unit"],
                       "factor": int(m["factor"]), "end": tr.end, "clock": tr.clock,

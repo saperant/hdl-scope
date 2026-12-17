@@ -16,7 +16,9 @@ names:  a full path (top.u_fir.acc_q), a unique tail of one (u_fir.acc_q, acc_q)
 places: @N is cycle N of the indexed clock: the values its rising edge N+1 samples, so a
         register loaded at edge N shows its new value @N. @120ns, @1.5us is a time; with
         no clock, @N is the trace's ticks. @reset is the first cycle out of reset,
-        @reset+N, @reset-N count from it. A range is @A..B; either end may be left out.
+        @reset+N, @reset-N count from it. @clk_b:N is cycle N of another clock, and
+        --domain clk_b counts every @N and cycle in that clock (clk_b:neg: falling edges).
+        A range is @A..B; either end may be left out.
 output: one result per line. --json gives records instead.
 """
 
@@ -28,6 +30,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=__version__)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--db", help="index file (default: nearest .wave-scope/trace.db)")
+    common.add_argument("--domain", metavar="CLOCK",
+                        help="count cycles of another clock of the index (SIG, SIG:neg)")
     common.add_argument("--json", action="store_true", help="print JSON records")
     common.add_argument("--limit", type=int, default=60,
                         help="maximum result rows, 0 = no limit (default 60)")
@@ -45,10 +49,13 @@ def parser() -> argparse.ArgumentParser:
                                      "the clock-like signal with the most edges)"))
     reset = (("--reset",), dict(help="the reset (default: a 1-bit signal named like one that "
                                      "starts asserted and is released)"))
+    edge = (("--edge",), dict(choices=["pos", "neg"], help="the clock edge that starts a "
+                                                           "cycle (default pos)"))
     add("build", "index a VCD or FST trace",
-        (("--trace",), dict(required=True, help="the trace file")), clock, reset,
+        (("--trace",), dict(required=True, help="the trace file")), clock, reset, edge,
         (("--out",), dict(help=f"index to write (default {db.DEFAULT_DB})")))
-    add("rebuild", "index the same trace again (after a new simulation run)", clock, reset)
+    add("rebuild", "index the same trace again (after a new simulation run)", clock, reset,
+        edge)
     add("status", "what the index holds: trace, signals, clock, whether it is stale")
     add("signals", "names in the trace", (("pattern",), dict(nargs="?")))
     add("value", "the value of signals at a cycle or time, since when, and the one before",
@@ -82,7 +89,7 @@ def parser() -> argparse.ArgumentParser:
 def _run(args) -> query.Result:
     if args.cmd in ("build", "rebuild"):
         return _build(args)
-    tr = Trace.open(args.db)
+    tr = Trace.open(args.db, args.domain)
     if args.cmd == "status":
         return query.status(tr)
     if args.cmd == "signals":
@@ -127,10 +134,11 @@ def _build(args) -> query.Result:
         trace, out = meta["trace"], path
         clock = args.clock or meta.get("clock_arg") or None
         reset = args.reset or meta.get("reset_arg") or None
+        edge = args.edge or meta.get("edge") or "pos"
     else:
         trace, out, clock = args.trace, args.out or args.db or db.DEFAULT_DB, args.clock
-        reset = args.reset
-    s = build(trace, out, clock, reset)
+        reset, edge = args.reset, args.edge or "pos"
+    s = build(trace, out, clock, reset, edge)
     r = query.Result()
     cyc = (f"; {s['cycles']} cycles of {s['clock']}" if s["clock"]
            else "; no clock found, @ takes times (--clock SIG names one)")

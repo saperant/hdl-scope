@@ -16,8 +16,11 @@ wave-scope build --trace sim/dump.fst        # writes .wave-scope/trace.db
 wave-scope status                            # the clock it picked, cycles, period
 ```
 
-Check the clock and the reset in `status`. Run `wave-scope xcheck` once: x or z after reset
-(a register without a reset, an undriven input) is often the bug itself. If the design has several clocks, name the one you care about:
+Check the clock and the reset in `status`. Run `wave-scope xcheck` once: x or z after
+reset (a register without a reset, an undriven input) is often the bug itself.
+
+`status` lists the other clocks: count in one with `--domain SIG` on any command, or name
+one of its cycles as `@SIG:N`. To change the default clock:
 `wave-scope rebuild --clock top.sys_clk`. After the simulation runs again, use `rebuild`.
 
 ## Places: cycles and times

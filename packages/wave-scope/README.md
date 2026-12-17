@@ -48,7 +48,11 @@ The build picks a clock: the clock-like signal with the most rising edges, or `-
 shows its new value at `@N`, and the inputs that loaded it are at the cycle before.
 The build also finds the reset (a 1-bit signal named like one that starts asserted and is
 released, or `--reset SIG`): `@reset` is the first cycle out of reset, and `@reset+N`,
-`@reset-N` count from it. A time with a unit
+`@reset-N` count from it. Every clock found is indexed, on both edges: `@clk_b:N` is
+cycle N of another clock, `--domain clk_b` (or `clk_b:neg`) counts every `@N` and every
+cycle of a command in that clock, and `build --edge neg` makes falling edges the cycles.
+A clock is a 1-bit signal named like one whose rising edges are mostly one period apart,
+other gaps whole periods (a gated clock); with none named so, any such signal. A time with a unit
 (`@125ns`, `@1.5us`) is the value at that instant, after every change at it. Without a clock,
 `@N` is the trace's ticks. Ranges are `@A..B`, and either end may be left out.
 
@@ -56,7 +60,7 @@ released, or `--reset SIG`): `@reset` is the first cycle out of reset, and `@res
 
 | Command | Answers |
 |---|---|
-| `build --trace FILE [--clock SIG] [--reset SIG]` | index a VCD or FST into `.wave-scope/trace.db` |
+| `build --trace FILE [--clock SIG] [--reset SIG] [--edge neg]` | index a VCD or FST into `.wave-scope/trace.db` |
 | `rebuild` | the same again, after a new simulation run |
 | `status` | the trace, the clock and period, other clocks, the reset, whether the trace changed since |
 | `signals [PATTERN]` | names in the trace |

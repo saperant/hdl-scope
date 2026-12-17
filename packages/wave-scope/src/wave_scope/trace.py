@@ -14,6 +14,7 @@ from .values import Value, decode, fmt, is_known, select
 
 UNITS = {"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12, "fs": -15, "as": -18, "zs": -21}
 AT = re.compile(r"^@?\s*(-?\d+(?:\.\d+)?)\s*([a-z]*)$", re.IGNORECASE)
+DOMAIN_AT = re.compile(r"^@?([A-Za-z_$][\w$.]*(?::(?:pos|neg))?):(-?\d+)$")
 RESET_AT = re.compile(r"^@?reset\s*(?:([+-])\s*(\d+))?$", re.IGNORECASE)
 SELECT = re.compile(r"^(.*?)\[(\d+)(?::(\d+))?\]$")
 
@@ -53,15 +54,28 @@ class Point:
     """A place in the run: a cycle of the indexed clock, or a time in ticks."""
     cycle: int | None = None
     tick: int | None = None
+    strict: bool = False  # the value just before tick (a cycle of another clock), not at it
+    label: str | None = None
 
 
 class Trace:
-    def __init__(self, con: sqlite3.Connection):
+    def __init__(self, con: sqlite3.Connection, domain: str | None = None):
         self.con = con
         self.meta = dict(con.execute("SELECT key, value FROM meta"))
-        self.edges = [t for (t,) in con.execute("SELECT t FROM edge ORDER BY n")]
+        self.clocks = con.execute("SELECT id, path, edge FROM clock ORDER BY id").fetchall()
         self.end = int(self.meta["end"])
-        self.clock = self.meta.get("clock") or None
+        self.clock = None
+        self.edge = "pos"
+        self.edges: list[int] = []
+        if domain is not None:
+            cid = self.clock_id(domain)
+        elif self.meta.get("clock"):
+            cid = 0
+        else:
+            cid = None
+        if cid is not None:
+            _, self.clock, self.edge = self.clocks[cid]
+            self.edges = self.clock_edges(cid)
         self.factor = int(self.meta["factor"])
         self.unit = self.meta["unit"]
         self.enums: dict[int, dict[int, str]] = {}
@@ -69,11 +83,35 @@ class Trace:
             self.enums.setdefault(sid, {})[val] = label
 
     @classmethod
-    def open(cls, path: str | None = None) -> Trace:
+    def open(cls, path: str | None = None, domain: str | None = None) -> Trace:
         try:
-            return cls(db.open_ro(path))
+            return cls(db.open_ro(path), domain)
         except db.IndexError_ as e:
             raise QueryError(str(e)) from e
+
+    # ---- clocks ------------------------------------------------------------------------
+
+    def clock_id(self, spec: str) -> int:
+        """A clock named as SIG, SIG:pos or SIG:neg (a full path or a unique tail)."""
+        name, _, edge = spec.partition(":")
+        if edge not in ("", "pos", "neg"):
+            raise QueryError(f"{spec}: a clock is SIG, SIG:pos or SIG:neg")
+        hit = [c for c in self.clocks
+               if (c[1] == name or c[1].endswith("." + name)) and c[2] == (edge or "pos")]
+        paths = {c[1] for c in hit}
+        if not hit:
+            names = " ".join(sorted({c[1] for c in self.clocks})) or "none"
+            raise QueryError(f"{spec}: not a clock of the index (clocks: {names}; "
+                             "`wave-scope rebuild --clock SIG` adds one)")
+        if len(paths) > 1:
+            raise QueryError(f"{spec} is ambiguous: {' '.join(sorted(paths))}")
+        if not edge and len(hit) > 1:
+            hit = [c for c in hit if c[0] == 0] or hit
+        return hit[0][0]
+
+    def clock_edges(self, cid: int) -> list[int]:
+        return [t for (t,) in self.con.execute(
+            "SELECT t FROM edge WHERE clk=? ORDER BY n", (cid,))]
 
     # ---- names -------------------------------------------------------------------------
 
@@ -173,6 +211,21 @@ class Trace:
         return Point(cycle=min(max(n, 0), len(self.edges) - 1))
 
     def parse_at(self, text: str) -> Point:
+        d = DOMAIN_AT.match(text.strip())
+        if d and not RESET_AT.match(text.strip()):
+            spec, n = d.group(1), int(d.group(2))
+            cid = self.clock_id(spec)
+            if self.clock and self.clocks[cid][1:] == (self.clock, self.edge):
+                return self.parse_at(f"@{n}")
+            edges = self.clock_edges(cid)
+            if n < 0:
+                n += len(edges)
+            if not 0 <= n < len(edges):
+                raise QueryError(f"{text}: {spec} has cycles 0..{len(edges) - 1}")
+            label = f"@{spec}:{n}"
+            if n + 1 < len(edges):
+                return Point(tick=edges[n + 1], strict=True, label=label)
+            return Point(tick=self.end, label=label)
         r = RESET_AT.match(text.strip())
         if r:
             p = self.reset_point()
@@ -242,6 +295,8 @@ class Trace:
         return f"@{self.fmt_tick(t)}"
 
     def fmt_point(self, p: Point) -> str:
+        if p.label:
+            return p.label
         return f"@{p.cycle}" if p.cycle is not None else f"@{self.fmt_tick(p.tick)}"
 
     def sample_tick(self, p: Point) -> tuple[int, bool]:
@@ -251,7 +306,7 @@ class Trace:
         before that edge. The last cycle has no next edge; its value is the end value.
         """
         if p.cycle is None:
-            return p.tick, False
+            return p.tick, p.strict
         if p.cycle + 1 < len(self.edges):
             return self.edges[p.cycle + 1], True
         return self.end, False
