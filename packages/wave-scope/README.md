@@ -74,6 +74,7 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | `check PROP [--in @A..B] [--first N]` | a temporal property at every cycle (`req \|-> ##[1:4] ack`, `\|=>`, `disable iff`): attempts, passes, failures |
 | `txn [IFACE] [@A..B] [--to IFACE]` | interfaces found (`x_valid`/`x_ready`/`x_*`, AXI-Stream `tvalid`); transfers with their data and waits; throughput, stalls, packets; `--to`: latency to another interface |
 | `diff OTHER [SIG...] [--first]` | this run against another trace or index: the first cycle they differ, every signal's first difference, and whether an input (stimulus) or the design differs first |
+| `export SIG... [@A..B] --csv F --vcd F --gtkw F [--marker @T]` | a CSV with a row per cycle, a smaller VCD of those signals, a GTKWave save file with them and a marker |
 | `cover SIG [@A..B]` | values a signal took, cycles in each, transitions; enum states and transitions never reached |
 | `toggles [PATTERN] [--in @A..B]` | signals that never changed, and bits that never rose or never fell |
 | `glitches [PATTERN] [--in @A..B]` | signals that change more than once within a cycle, and pulses the clock does not see |

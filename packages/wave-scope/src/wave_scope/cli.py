@@ -100,6 +100,11 @@ def parser() -> argparse.ArgumentParser:
                           help="only these signals (default: every one in both)")),
         (("--first",), dict(action="store_true",
                             help="only the signals that differ at the first cycle")))
+    add("export", "signals to a CSV (a row per cycle), a smaller VCD, or a GTKWave save file",
+        (("args",), dict(nargs="+", metavar="name", help="signals, and a range @A..B")),
+        (("--csv",), dict(metavar="FILE")), (("--vcd",), dict(metavar="FILE")),
+        (("--gtkw",), dict(metavar="FILE")),
+        (("--marker",), dict(metavar="@T", help="the GTKWave marker's place")))
     add("cover", "the values a signal took, cycles in each, transitions; enum states never "
         "reached", (("name",), {}),
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")))
@@ -172,6 +177,14 @@ def _run(args) -> query.Result:
         if here == there:
             here, there = "this", "other"
         return diff(tr, other, args.names, args.first, args.radix, args.limit, (here, there))
+    if args.cmd == "export":
+        from .export import export
+        rng = [a for a in args.args if a.startswith("@")]
+        names = [a for a in args.args if not a.startswith("@")]
+        if len(rng) > 1:
+            raise QueryError("export takes one range @A..B")
+        return export(tr, names, rng[0] if rng else None, args.csv, args.vcd, args.gtkw,
+                      args.marker)
     if args.cmd == "cover":
         return query.cover(tr, args.name, args.range, args.radix, args.limit)
     if args.cmd == "toggles":

@@ -88,3 +88,9 @@ look next.
 and the states and transitions never reached. `toggles u_core` lists signals that never
 changed and bits that never rose or fell, from `@reset` on. Use them to ask whether a test
 exercised what it claims to.
+
+## Handing over to a person
+
+`export SIG... @A..B --gtkw view.gtkw --marker @T` writes a GTKWave save file with the
+signals you found and a marker at the cycle; `--vcd small.vcd` a VCD of only those
+signals and that range, for a bug report; `--csv` a table.
