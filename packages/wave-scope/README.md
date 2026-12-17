@@ -61,7 +61,8 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | Command | Answers |
 |---|---|
 | `build --trace FILE [--clock SIG] [--reset SIG] [--edge neg]` | index a VCD or FST into `.wave-scope/trace.db` |
-| `rebuild` | the same again, after a new simulation run |
+| `build ... --scope SCOPE --from TIME --to TIME` | index only some scopes (clocks and resets kept) or a window of time (cycles count from its start) |
+| `rebuild` | the same again, after a new simulation run (keeps the options) |
 | `status` | the trace, the clock and period, other clocks, the reset, whether the trace changed since |
 | `signals [PATTERN]` | names in the trace |
 | `scopes [PATTERN]` | the instance tree, with how many signals and parameters each holds |

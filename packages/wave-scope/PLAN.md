@@ -126,7 +126,10 @@ wave-scope prints.
   for phase 3: a tree's `unknown` nodes (calls with signal arguments, unpacked struct
   members) leave a branch open, which `why` must say rather than guess. `when`'s own
   evaluator (`expr.py`) could later share `slang_scope.exprtree`'s 4-state rules.
-- Build speed. 13.6 s for 12.4M changes; pywellen alone iterates them in 4 s, so the rest is
+- Build speed (2026-12-17): 2.5M changes of 101 signals (41 MB VCD) build in 2.8 s;
+  `when` 0.44 s, `check` 0.6 s, `toggles` over every signal 1.5 s. A build spends 40% in
+  SQLite's inserts and 40% in the Python loop. `build --scope` and `--from/--to` index part
+  of a trace. Earlier: 13.6 s for 12.4M changes; pywellen alone iterates them in 4 s, so the rest is
   Python per change and SQLite. If real traces need it: per-signal blobs instead of rows,
   or indexing only the signals a query names (pywellen loads signals lazily).
 - Long runs: index everything, or only a window around the times asked about. Measure on

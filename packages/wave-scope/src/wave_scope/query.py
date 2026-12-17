@@ -43,6 +43,13 @@ def status(tr: Trace) -> Result:
     else:
         r.lines.append("cycles: no clock found; @ takes a time (@120ns) or ticks "
                        "(`wave-scope rebuild --clock SIG` names one)")
+    part = []
+    if m.get("scopes"):
+        part.append(f"only {m['scopes']} (and clocks, resets)")
+    if m.get("from") or m.get("to"):
+        part.append(f"only {m.get('from') or 'the start'}..{m.get('to') or 'the end'}")
+    if part:
+        r.lines.append("indexed: " + "; ".join(part))
     if tr.reset:
         level = "high" if m.get("reset_active") == "1" else "low"
         r.lines.append(f"reset: {tr.reset}, active {level}, released "

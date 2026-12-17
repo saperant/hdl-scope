@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import time
@@ -55,9 +56,38 @@ def _enum_rows(sid: int, v) -> list[tuple[int, int, str]]:
     return out
 
 
+def _time_arg(text: str, factor: int, unit: str) -> int:
+    """A time such as 120us, as the trace's ticks."""
+    from fractions import Fraction
+
+    from .trace import AT, UNITS
+    m = AT.match(text.strip())
+    if not m or not m.group(2) or m.group(2).lower() not in UNITS or unit not in UNITS:
+        raise BuildError(f"{text}: a time with a unit, e.g. 120us")
+    t = Fraction(m.group(1)) * Fraction(10) ** (UNITS[m.group(2).lower()] - UNITS[unit]) / factor
+    return int(t)
+
+
+def _keep(path: str, name: str, scopes: list[str]) -> bool:
+    """Whether --scope keeps a variable: under one of the scopes, or a clock or a reset."""
+    if not scopes or CLOCK_NAME.search(name) or RESET_NAME.search(name):
+        return True
+    for sc in scopes:
+        pat = sc if any(c in sc for c in "*?") else f"*{sc}"
+        if fnmatch.fnmatchcase(path, pat + ".*") or fnmatch.fnmatchcase(path.rpartition(".")[0],
+                                                                         pat):
+            return True
+    return False
+
+
 def build(trace: str, out: str, clock: str | None = None, reset: str | None = None,
-          edge: str = "pos") -> dict:
-    """Index a trace; returns what the build found, for the summary line."""
+          edge: str = "pos", scopes: list[str] | None = None, start_at: str | None = None,
+          stop_at: str | None = None) -> dict:
+    """Index a trace; returns what the build found, for the summary line.
+
+    scopes: index only the signals under these scopes (clocks and resets always).
+    start_at, stop_at: index only this window of time (the value at its start kept).
+    """
     if not os.path.exists(trace):
         raise BuildError(f"no trace at {trace}")
     start = time.monotonic()
@@ -66,8 +96,14 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
     except Exception as e:  # the reader's own message names the problem
         raise BuildError(f"cannot read {trace}: {e}") from e
 
+    factor, unit = _unit(w.timescale)
+    t_from = _time_arg(start_at, factor, unit) if start_at else None
+    t_to = _time_arg(stop_at, factor, unit) if stop_at else None
     con = db.create(out)
-    vars_ = list(w.all_vars())
+    vars_ = [v for v in w.all_vars()
+             if _keep(v.full_name, v.full_name.rpartition(".")[2], scopes or [])]
+    if not vars_:
+        raise BuildError(f"--scope {' '.join(scopes or [])}: no signal there")
     widths: dict[int, int | None] = {}
     rows = []
     enums = []
@@ -102,6 +138,12 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
         width = widths.get(sid)
         prev_t, prev_v, last = None, None, None
         for t, value in reps[sid].signal:
+            if t_to is not None and t > t_to:
+                break
+            if t_from is not None and t < t_from:  # only the last value before the window
+                prev_t, last = t, None
+                prev_v = format(value, "x") if type(value) is int else encode(value, width)
+                continue
             if type(value) is int:
                 enc = format(value, "x")
             else:
@@ -121,7 +163,6 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
     con.executemany(insert, batch)
     count += len(batch)
 
-    factor, unit = _unit(w.timescale)
     clk_path, clocks = _pick_clock(con, clock)
     if edge not in ("pos", "neg"):
         raise BuildError(f"--edge {edge}: pos or neg")
@@ -137,6 +178,7 @@ def build(trace: str, out: str, clock: str | None = None, reset: str | None = No
         "clocks": " ".join(clocks), "edge": edge, "built": time.strftime("%Y-%m-%d %H:%M:%S"),
         "reset": rst[0] if rst else "", "reset_active": str(rst[1]) if rst else "",
         "reset_end": str(rst[2]) if rst else "", "reset_arg": reset or "",
+        "scopes": " ".join(scopes or []), "from": start_at or "", "to": stop_at or "",
     }
     con.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
     db.finish(con, out)

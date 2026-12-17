@@ -52,11 +52,18 @@ def parser() -> argparse.ArgumentParser:
                                      "starts asserted and is released)"))
     edge = (("--edge",), dict(choices=["pos", "neg"], help="the clock edge that starts a "
                                                            "cycle (default pos)"))
+    part = ((("--scope",), dict(action="append", metavar="SCOPE",
+                                help="index only the signals under this scope (repeatable; "
+                                     "clocks and resets are always kept)")),
+            (("--from",), dict(dest="start_at", metavar="TIME",
+                               help="index only from this time on (e.g. 120us)")),
+            (("--to",), dict(dest="stop_at", metavar="TIME",
+                             help="index only up to this time")))
     add("build", "index a VCD or FST trace",
-        (("--trace",), dict(required=True, help="the trace file")), clock, reset, edge,
+        (("--trace",), dict(required=True, help="the trace file")), clock, reset, edge, *part,
         (("--out",), dict(help=f"index to write (default {db.DEFAULT_DB})")))
     add("rebuild", "index the same trace again (after a new simulation run)", clock, reset,
-        edge)
+        edge, *part)
     add("status", "what the index holds: trace, signals, clock, whether it is stale")
     add("signals", "names in the trace", (("pattern",), dict(nargs="?")))
     add("value", "the value of signals at a cycle or time, since when, and the one before",
@@ -185,10 +192,14 @@ def _build(args) -> query.Result:
         clock = args.clock or meta.get("clock_arg") or None
         reset = args.reset or meta.get("reset_arg") or None
         edge = args.edge or meta.get("edge") or "pos"
+        scopes = args.scope or (meta.get("scopes") or "").split() or None
+        start_at = args.start_at or meta.get("from") or None
+        stop_at = args.stop_at or meta.get("to") or None
     else:
         trace, out, clock = args.trace, args.out or args.db or db.DEFAULT_DB, args.clock
         reset, edge = args.reset, args.edge or "pos"
-    s = build(trace, out, clock, reset, edge)
+        scopes, start_at, stop_at = args.scope, args.start_at, args.stop_at
+    s = build(trace, out, clock, reset, edge, scopes, start_at, stop_at)
     r = query.Result()
     cyc = (f"; {s['cycles']} cycles of {s['clock']}" if s["clock"]
            else "; no clock found, @ takes times (--clock SIG names one)")
