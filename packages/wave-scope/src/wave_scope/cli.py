@@ -80,6 +80,12 @@ def parser() -> argparse.ArgumentParser:
                                          "(quote it for the shell)")),
         (("--in",), dict(dest="range", help="only attempts in @A..B (default @reset..)")),
         (("--first",), dict(type=int, help="only the first N failures")))
+    add("txn", "transfers on a valid/ready interface, with stalls and throughput; no name: "
+        "the interfaces found",
+        (("name",), dict(nargs="?", help="an interface: its scope and prefix (u_acc.in)")),
+        (("range",), dict(nargs="?", help="@A..B (default @reset..)")),
+        (("--to",), dict(help="another interface: the latency from each transfer (packet, "
+                              "when only this one has last) to the one it pairs with")))
     add("cover", "the values a signal took, cycles in each, transitions; enum states never "
         "reached", (("name",), {}),
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")))
@@ -138,6 +144,12 @@ def _run(args) -> query.Result:
     if args.cmd == "check":
         from .check import check
         return check(tr, " ".join(args.prop), args.range, args.first, args.limit)
+    if args.cmd == "txn":
+        from .txn import txn
+        name, rng = args.name, args.range
+        if name and name.startswith("@"):
+            name, rng = rng, name
+        return txn(tr, name, rng, args.radix, args.limit, args.to)
     if args.cmd == "cover":
         return query.cover(tr, args.name, args.range, args.radix, args.limit)
     if args.cmd == "toggles":

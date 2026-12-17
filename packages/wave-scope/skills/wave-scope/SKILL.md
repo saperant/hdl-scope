@@ -60,6 +60,13 @@ print beside the number when the trace has them (FST), and conditions take them
 
 `--json` on every command gives records. `--radix dec|bin` changes how vectors print.
 
+## Interfaces
+
+`txn` lists the valid/ready interfaces it finds by name; `txn u_fir.in` prints each
+transfer with its data and how long it waited, and the throughput and stalls; `txn u_fir.in
+--to u_fir.out` the latency from each input (packet, when only the input has `last`) to the
+output it pairs with. A scoreboard mismatch on item N is transfer N here.
+
 ## Checking a hypothesis
 
 `check` tests a rule over the whole run instead of one cycle at a time: `check 'in_valid &&

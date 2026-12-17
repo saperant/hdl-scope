@@ -71,6 +71,7 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | `show SIG... [@A..B]` | a table: a row per cycle, a column per signal; repeated rows folded (`--no-fold`) |
 | `xcheck [PATTERN] [--in @A..B]` | signals with x or z bits, from `@reset` on: first cycle, how long, how many runs |
 | `check PROP [--in @A..B] [--first N]` | a temporal property at every cycle (`req \|-> ##[1:4] ack`, `\|=>`, `disable iff`): attempts, passes, failures |
+| `txn [IFACE] [@A..B] [--to IFACE]` | interfaces found (`x_valid`/`x_ready`/`x_*`, AXI-Stream `tvalid`); transfers with their data and waits; throughput, stalls, packets; `--to`: latency to another interface |
 | `cover SIG [@A..B]` | values a signal took, cycles in each, transitions; enum states and transitions never reached |
 | `toggles [PATTERN] [--in @A..B]` | signals that never changed, and bits that never rose or never fell |
 | `glitches [PATTERN] [--in @A..B]` | signals that change more than once within a cycle, and pulses the clock does not see |
