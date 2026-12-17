@@ -80,10 +80,14 @@ the loop above from that cycle.
 
 ## Interfaces
 
-`txn` lists the valid/ready interfaces it finds by name; `txn u_fir.in` prints each
-transfer with its data and how long it waited, and the throughput and stalls; `txn u_fir.in
---to u_fir.out` the latency from each input (packet, when only the input has `last`) to the
-output it pairs with. A scoreboard mismatch on item N is transfer N here.
+`txn` lists the handshake interfaces it finds by name (valid/ready, vld/rdy, req/gnt,
+valid_i/ready_o); `txn u_fir.in` prints each transfer, numbered `#N` from the start of the
+trace, with its data and how long it waited, then the throughput and stalls, and `rule`
+lines where the protocol broke (valid dropped, or data changed, while stalled). `txn u_fir.in
+--to u_fir.out` gives the latency from each input (packet, when only the input has `last`)
+to the output it pairs with, by id when both carry one (AXI ar/r). A scoreboard mismatch on
+item N is transfer `#N` here; `--expect FILE` (a transfer a line) compares them all. Name
+odd interfaces yourself: `--valid SIG --ready SIG --data SIG`.
 
 ## Checking a hypothesis
 

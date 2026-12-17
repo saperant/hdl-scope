@@ -103,7 +103,15 @@ def parser() -> argparse.ArgumentParser:
         (("name",), dict(nargs="?", help="an interface: its scope and prefix (u_acc.in)")),
         (("range",), dict(nargs="?", help="@A..B (default @reset..)")),
         (("--to",), dict(help="another interface: the latency from each transfer (packet, "
-                              "when only this one has last) to the one it pairs with")))
+                              "when only this one has last) to the one it pairs with "
+                              "(by id, when both carry one)")),
+        (("--valid",), dict(metavar="SIG", help="name the interface signal by signal: "
+                                                "its valid")),
+        (("--ready",), dict(metavar="SIG", help="its ready (none: always ready)")),
+        (("--data",), dict(metavar="SIG", action="append",
+                           help="a data signal (repeat; replaces the ones found)")),
+        (("--expect",), dict(metavar="FILE", help="the transfers expected, a line each: "
+                                                  "values in data order or name=value")))
     add("diff", "this run against another: the first cycle where they differ, and what",
         (("other",), dict(help="the other run's trace (indexed beside this one) or index")),
         (("names",), dict(nargs="*", metavar="name",
@@ -198,7 +206,8 @@ def _run(args) -> query.Result:
         name, rng = args.name, args.range
         if name and name.startswith("@"):
             name, rng = rng, name
-        return txn(tr, name, rng, args.radix, args.limit, args.to)
+        return txn(tr, name, rng, args.radix, args.limit, args.to, args.valid, args.ready,
+                   args.data, args.expect)
     if args.cmd == "diff":
         from .diff import diff, open_other
         other = open_other(tr, args.other, db.find_db(args.db))
