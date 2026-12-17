@@ -75,6 +75,12 @@ def parser() -> argparse.ArgumentParser:
     add("ports", "an instance's ports, their directions, and values at a place",
         (("inst",), dict(help="an instance: a full scope path or a unique tail")),
         (("at",), dict(nargs="?", help="@CYCLE or @TIME")))
+    add("cover", "the values a signal took, cycles in each, transitions; enum states never "
+        "reached", (("name",), {}),
+        (("range",), dict(nargs="?", help="@A..B (default @reset..)")))
+    add("toggles", "signals, or bits, that never changed, never rose or never fell",
+        (("pattern",), dict(nargs="?", help="only signals whose path matches")),
+        (("--in",), dict(dest="range", help="only in @A..B (default @reset..)")))
     add("glitches", "signals that change more than once within a cycle (pulses the clock "
         "does not see)",
         (("pattern",), dict(nargs="?", help="only signals whose path matches")),
@@ -124,6 +130,10 @@ def _run(args) -> query.Result:
         if inst.startswith("@") and at:
             inst, at = at, inst
         return query.ports(tr, inst, at, args.radix)
+    if args.cmd == "cover":
+        return query.cover(tr, args.name, args.range, args.radix, args.limit)
+    if args.cmd == "toggles":
+        return query.toggles(tr, args.pattern, args.range, args.limit)
     if args.cmd == "glitches":
         return query.glitches(tr, args.pattern, args.range, args.limit)
     if args.cmd == "xcheck":
@@ -135,8 +145,7 @@ def _run(args) -> query.Result:
 
 def _build(args) -> query.Result:
     if args.cmd == "rebuild":
-        path = db.find_db(args.db)
-        meta = dict(db.open_ro(path).execute("SELECT key, value FROM meta"))
+        path, meta = db.read_meta(args.db)
         trace, out = meta["trace"], path
         clock = args.clock or meta.get("clock_arg") or None
         reset = args.reset or meta.get("reset_arg") or None

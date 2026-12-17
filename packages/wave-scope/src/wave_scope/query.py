@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from . import expr as ex
 from .trace import Point, QueryError, Trace, Var
-from .values import Value, fmt, is_known
+from .values import Text, Value, fmt, is_known
 
 
 @dataclass
@@ -282,6 +282,146 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
         r.lines.append(f"never: {summary}")
     elif first is None:
         r.lines.append(summary)
+    return r
+
+
+def _cycle_series(tr: Trace, v: Var, rng: str | None) -> tuple[int, list[Value | None]]:
+    """(first cycle, the value at each cycle) over a range of cycles."""
+    t0, t1 = tr.range_ticks(rng)
+    c0 = tr.cycle_of(t0) if t0 is not None else 0
+    c0 = c0 or 0
+    c1 = tr.cycle_of(t1) if t1 is not None else len(tr.edges) - 1
+    points = [tr.sample_tick(Point(cycle=n)) for n in range(c0, (c1 or 0) + 1)]
+    return c0, _samples(tr, v, points)
+
+
+def cover(tr: Trace, name: str, rng: str | None, radix: str, limit: int) -> Result:
+    """The values a signal took, cycles in each, and the transitions between them."""
+    if not tr.clock:
+        raise QueryError("cover counts cycles; the index has no clock")
+    if rng is None and tr.reset:
+        rng = "@reset.."
+    v = tr.one(name)
+    c0, vals = _cycle_series(tr, v, rng)
+    count: dict = {}
+    first: dict = {}
+    trans: dict = {}
+    prev = object()
+    for i, val in enumerate(vals):
+        key = _json(val)
+        count[key] = count.get(key, 0) + 1
+        first.setdefault(key, c0 + i)
+        if i and key != prev:
+            trans[(prev, key)] = trans.get((prev, key), 0) + 1
+        prev = key
+
+    def show(k) -> str:
+        if isinstance(k, str) and not isinstance(k, Text):
+            return fmt(k, v.bits, radix)
+        return tr.fmt(v, k, radix, both=False)
+    r = Result()
+    where = f" in {rng}" if rng else ""
+    r.lines.append(f"{v.shown}: {len(count)} value{'s' if len(count) != 1 else ''} over "
+                   f"{len(vals)} cycles{where}, {sum(trans.values())} transitions")
+    order = sorted(count, key=lambda k: (-count[k], first[k]))
+    for k in order[:limit or None]:
+        r.lines.append(f"  {show(k):>12}  {count[k]:>6} cycles  first @{first[k]}")
+    if limit and len(order) > limit:
+        r.lines.append(f"  ... {len(order) - limit} more values (--limit 0 shows all)")
+    labels = tr.enums.get(v.sid, {}) if v.hi is None else {}
+    missing = [lab for val, lab in sorted(labels.items()) if val not in count]
+    if missing:
+        r.lines.append(f"  never: {' '.join(missing)}")
+    if len(count) <= 32:
+        r.lines.append("transitions:")
+        for (a, b), n in sorted(trans.items(), key=lambda x: -x[1])[:limit or None]:
+            r.lines.append(f"  {show(a):>12} -> {show(b):<12}  {n}")
+        if labels:
+            seen = {(a, b) for a, b in trans}
+            never = [f"{labels[a]}->{labels[b]}" for a in labels for b in labels
+                     if a != b and a in count and b in count and (a, b) not in seen]
+            if never:
+                r.lines.append(f"  never taken, between values seen: {' '.join(never)}")
+    r.records.append({"signal": v.shown, "cycles": len(vals),
+                      "values": [{"value": k, "cycles": count[k], "first": first[k],
+                                  **({"label": labels[k]} if k in labels else {})}
+                                 for k in order],
+                      "transitions": [{"from": a, "to": b, "count": n}
+                                      for (a, b), n in trans.items()],
+                      "never": missing})
+    return r
+
+
+def toggles(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Result:
+    """Signals, or bits of them, that never rose or never fell."""
+    if rng is None and tr.reset:
+        rng = "@reset.."
+    t0, t1 = tr.range_ticks(rng)
+    if pattern:
+        cands = tr.find(pattern if any(c in pattern for c in "*?") else f"*{pattern}*")
+    else:
+        cands = tr._vars("width IS NOT NULL", ())
+    by_sid: dict[int, Var] = {}
+    for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
+        if v.width and v.kind != "parameter":
+            by_sid.setdefault(v.sid, v)
+    found = []
+    for sid, v in by_sid.items():
+        w = v.width
+        full = (1 << w) - 1
+        rose = fell = 0
+        start = tr.raw_at(sid, t0, True) if t0 is not None else None
+        prev = start[1] if start else None
+        changed = False
+        for _, val in tr.history(Var(v.path, w, v.kind, sid), t0, t1):
+            if prev is not None and val != prev:
+                changed = True
+            if isinstance(prev, int) and isinstance(val, int):  # to or from x: no toggle
+                rose |= ~prev & val & full
+                fell |= prev & ~val & full
+            prev = val
+        if rose == full and fell == full:
+            continue
+        found.append((v, rose, fell, changed))
+    r = Result()
+
+    def bits(mask: int, w: int) -> str:
+        """Bit positions not in mask, as ranges: 7:4 1."""
+        out, i = [], w - 1
+        while i >= 0:
+            if not mask >> i & 1:
+                j = i
+                while j - 1 >= 0 and not mask >> (j - 1) & 1:
+                    j -= 1
+                out.append(f"{i}:{j}" if i != j else f"{i}")
+                i = j - 1
+            else:
+                i -= 1
+        return " ".join(out)
+    never = [f for f in found if not f[3]]
+    partial = [f for f in found if f[3]]
+    for v, rose, fell, changed in (never + partial)[:limit or None]:
+        full = (1 << v.width) - 1
+        if not changed:
+            what = "never changed"
+        else:
+            parts = []
+            if rose != full:
+                parts.append(f"never rose: [{bits(rose, v.width)}]" if v.width > 1
+                             else "never rose")
+            if fell != full:
+                parts.append(f"never fell: [{bits(fell, v.width)}]" if v.width > 1
+                             else "never fell")
+            what = "; ".join(parts)
+            if not rose and not fell:
+                what += " (it changed only to or from x or z)"
+        r.lines.append(f"{v.path}  {what}")
+        r.records.append({"signal": v.path, "width": v.width, "rose": rose, "fell": fell})
+    if limit and len(found) > limit:
+        r.lines.append(f"... {len(found) - limit} more (--limit 0 shows all)")
+    where = f" in {rng}" if rng else ""
+    r.lines.append(f"{len(by_sid) - len(found)} of {len(by_sid)} signals toggled every bit "
+                   f"both ways{where}; {len(never)} never changed")
     return r
 
 
@@ -608,4 +748,4 @@ def show(tr: Trace, names: list[str], rng: str | None, radix: str, limit: int,
 
 
 __all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when", "show",
-           "xcheck", "scopes", "ports", "glitches"]
+           "xcheck", "scopes", "ports", "glitches", "cover", "toggles"]

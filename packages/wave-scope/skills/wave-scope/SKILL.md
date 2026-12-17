@@ -59,3 +59,10 @@ print beside the number when the trace has them (FST), and conditions take them
 (`state_q == EMIT`).
 
 `--json` on every command gives records. `--radix dec|bin` changes how vectors print.
+
+## Coverage from a run
+
+`cover state_q` gives the values (enum states) a signal took, cycles in each, transitions,
+and the states and transitions never reached. `toggles u_core` lists signals that never
+changed and bits that never rose or fell, from `@reset` on. Use them to ask whether a test
+exercised what it claims to.

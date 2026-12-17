@@ -61,6 +61,18 @@ def find_db(path: str | None) -> str:
         d = parent
 
 
+def read_meta(path: str | None) -> tuple[str, dict[str, str]]:
+    """(the index's path, its meta table), from an index of any version: what rebuild needs."""
+    p = find_db(path)
+    con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+    try:
+        return p, dict(con.execute("SELECT key, value FROM meta"))
+    except sqlite3.Error as e:
+        raise IndexError_(f"{p} is not a wave-scope index ({e})") from e
+    finally:
+        con.close()
+
+
 def open_ro(path: str | None) -> sqlite3.Connection:
     p = find_db(path)
     con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
