@@ -192,6 +192,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "vhdl-scope"
+version = "0.2.0"
+source = { git = "https://github.com/saperant/vhdl-scope#34ad9af4967af522a84c10a3a8e6d8509c7e34f7" }
+
+[[package]]
 name = "wave-scope"
 version = "0.1.0"
 source = { editable = "." }
@@ -203,24 +208,30 @@ dependencies = [
 design = [
     { name = "slang-scope" },
 ]
+vhdl = [
+    { name = "vhdl-scope" },
+]
 
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "slang-scope" },
+    { name = "vhdl-scope" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pywellen", specifier = ">=0.25" },
     { name = "slang-scope", marker = "extra == 'design'", git = "https://github.com/saperant/slang-scope" },
+    { name = "vhdl-scope", marker = "extra == 'vhdl'", git = "https://github.com/saperant/vhdl-scope" },
 ]
-provides-extras = ["design"]
+provides-extras = ["design", "vhdl"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.6" },
     { name = "slang-scope", git = "https://github.com/saperant/slang-scope" },
+    { name = "vhdl-scope", git = "https://github.com/saperant/vhdl-scope" },
 ]

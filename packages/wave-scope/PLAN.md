@@ -5,7 +5,7 @@ in a few grep-style lines. It is a sibling of [slang-scope](../slang-scope) (Sys
 and [vhdl-scope](../vhdl-scope) (VHDL). They answer "what can drive this signal"; wave-scope
 answers "what did drive it, in this run, at this cycle".
 
-Status (2026-12-17): phases 1 to 5 are built (README.md); phase 6 (VHDL) is open. This file
+Status (2026-12-17): phases 1 to 6 are built (README.md), VHDL included. This file
 is the proposal and what is open.
 
 ## The problem
@@ -113,7 +113,9 @@ slang-scope: `bus[7:0]`, `req.data`), not the dumper's.
 4. **Runs against runs.** `diff` with cause labelling (design versus stimulus).
 5. **Interfaces.** `txn` for ready/valid, AXI4-Stream and the register bus, with port
    groups matched by name and role (`*_valid`/`*_ready`/`*_data`, `*_tvalid`/`*_tready`/…).
-6. **VHDL.** The same with vhdl-scope's index and GHDL's traces.
+6. **VHDL.** The same with vhdl-scope's index and GHDL's traces. Done: GHW traces,
+   VHDL conditions, enum labels without case, records; vhdl-scope's conditions are text, so
+   wave-scope reads each one as an expression over the instance's signals at the cycle.
 
 Done for a first release: on failures made on purpose in open designs (a dropped bit in a
 FIR filter, mutants from a mutation tool), an agent with only

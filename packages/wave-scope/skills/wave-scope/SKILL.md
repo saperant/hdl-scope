@@ -1,11 +1,11 @@
 ---
 name: wave-scope
-description: Ask questions of a simulation trace (VCD or FST) instead of opening a waveform viewer or adding $display. Use when a simulation or test failed and you need a signal's value at a cycle, its history, or the cycles where a condition held.
+description: Ask questions of a simulation trace (VCD, FST or GHDL's GHW) instead of opening a waveform viewer or adding $display. Use when a simulation or test failed and you need a signal's value at a cycle, its history, or the cycles where a condition held.
 ---
 
 # wave-scope
 
-`wave-scope` indexes a VCD or FST trace once and answers each question in a few lines. A
+`wave-scope` indexes a VCD, FST or GHW trace once and answers each question in a few lines. A
 waveform viewer is no use to you. Re-running a simulation with prints costs a run per
 guess. The trace already has every value at every time.
 
@@ -33,6 +33,10 @@ A checker that samples at a clock edge reports the edge's time: then `value` add
 `@125ns is rising edge 12: a check at that edge saw @11 = ...`. The bad value is at @11.
 
 ## With the design: why
+
+For VHDL, dump GHW (`--wave=run.ghw`), not VCD (GHDL's VCD drops enums and records), and
+build with vhdl-scope's index the same way. Conditions may be written in VHDL
+(`"state_q = EMIT and valid = '1'"`), and enum labels match without case.
 
 If the project has a slang-scope index, build with it: `wave-scope build --trace T --index
 .slang-scope/index.db`. Then `why SIG @N` names the assignment that drove the value, the

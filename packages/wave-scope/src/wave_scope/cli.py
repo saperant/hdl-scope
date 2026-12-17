@@ -277,7 +277,7 @@ def _build(args) -> query.Result:
         design = args.index
     if design and not os.path.exists(design):
         raise BuildError(f"--index {design}: no such file (`slang-scope build ...` writes "
-                         ".slang-scope/index.db)")
+                         ".slang-scope/index.db, `vhdl-scope build ...` .vhdl-scope/index.db)")
     s = build(trace, out, clock, reset, edge, scopes, start_at, stop_at,
               os.path.abspath(design) if design else None)
     r = query.Result()

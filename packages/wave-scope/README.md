@@ -1,6 +1,6 @@
 # wave-scope
 
-Questions about simulation traces (VCD, FST), answered in a few grep-style lines, for AI
+Questions about simulation traces (VCD, FST, GHW), answered in a few grep-style lines, for AI
 agents and for people in a terminal. It is a sibling of
 [slang-scope](https://github.com/saperant/slang-scope) and
 [vhdl-scope](https://github.com/saperant/vhdl-scope). They say what *can* drive a signal;
@@ -8,9 +8,21 @@ wave-scope says what a signal *did* in a run. The goal (PLAN.md) is to answer "w
 signal have this value at this cycle", joining the trace with the scope tools' elaborated
 design.
 
-Status: PLAN.md's phases 1 to 5 for Verilog and SystemVerilog: the trace index, the queries
-on values, the join with slang-scope's elaborated design (`why`, `why-not`, `unmatched`),
-`diff` between runs and `txn` on interfaces. VHDL (vhdl-scope) is still to come.
+Status: PLAN.md's phases 1 to 6: the trace index, the queries on values, the join with
+the elaborated design (`why`, `why-not`, `unmatched`) from slang-scope (SystemVerilog) or
+vhdl-scope (VHDL), `diff` between runs and `txn` on interfaces.
+
+## VHDL
+
+Dump GHDL's run as GHW (`ghdl -r tb --wave=run.ghw`) or FST: GHDL's VCD leaves out enums
+and records, and `build` says which signals it lost. Enum labels match without case
+(`state_q == EMIT` finds `emit`), records are their fields (`req.valid`), and conditions may
+be written in VHDL: `when "state_q = EMIT and out_ready = '1'"`, `tick_q(2 downto 0) /=
+"111"`, `x"1f"`, `rising_edge(v)`. With vhdl-scope's index (`vhdl-scope build --top top
+...`, then `wave-scope build --trace run.ghw --index .vhdl-scope/index.db`, and
+`pip install 'wave-scope[vhdl]'`), `why` and `why-not` work as for SystemVerilog: the
+process and the assignment, each `if` / `case` level evaluated from the trace with the
+values it read.
 
 ```
 $ wave-scope build --trace verilator.fst

@@ -19,7 +19,32 @@ from .values import Value, fmt
 TRANSPARENT = ("port", "blackbox")
 
 
-def _slang():
+def _is_vhdl(path: str | None) -> bool:
+    """Whether an index is vhdl-scope's (its meta names the GHDL it was built with)."""
+    if not path or not os.path.exists(path):
+        return False
+    import sqlite3
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return con.execute("SELECT 1 FROM meta WHERE key='ghdl'").fetchone() is not None
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+
+
+def _frontend(vhdl: bool):
+    """Design, evaluate, case_item, Bits, Edge of slang-scope; of vhdl-scope only Design and
+    Edge (its conditions are text, evaluated here)."""
+    if vhdl:
+        try:
+            from vhdl_scope import Design
+            from vhdl_scope.trace import Edge
+        except ImportError as e:
+            raise QueryError("a VHDL design needs vhdl-scope's query side: "
+                             "pip install 'wave-scope[vhdl]'") from e
+        return Design, None, None, None, Edge
     try:
         import slang_scope  # noqa: F401
         from slang_scope import Design
@@ -35,10 +60,14 @@ class Joined:
     """A trace and a design, with the names of one mapped to the other."""
 
     def __init__(self, tr: Trace, design_db: str | None):
-        Design, self._evaluate, self._case_item, self._Bits, self._Edge = _slang()
         path = design_db or tr.meta.get("design") or None
+        if path is None and os.path.exists(os.path.join(".vhdl-scope", "index.db")) and \
+                not os.path.exists(os.path.join(".slang-scope", "index.db")):
+            path = os.path.join(".vhdl-scope", "index.db")
         if path and not os.path.exists(path):
-            raise QueryError(f"no slang-scope index at {path}")
+            raise QueryError(f"no slang-scope or vhdl-scope index at {path}")
+        self.vhdl = _is_vhdl(path)
+        Design, self._evaluate, self._case_item, self._Bits, self._Edge = _frontend(self.vhdl)
         try:
             self.d = Design.open(path)
         except Exception as e:
@@ -164,24 +193,30 @@ class Joined:
         cid = row[0] if row else None
         levels = []
         ok: bool | None = True
+        scope = self._scope_of(inst)
         while cid is not None:
-            kind, text, expr, parent = self.d.ix.one(
-                "SELECT kind, text, expr, parent FROM ctx WHERE id=?", (cid,))
+            kind, text, expr, parent = self._ctx(cid)
             reads: dict = {}
             get = self.ref_value(inst, cycle, reads)
             if kind == "if":
-                held = self._truth(expr, get)
+                held = self._truth(expr, get) if not self.vhdl else \
+                    self._vtruth(text, scope, cycle, reads)
                 levels.append((f"if ({text})", held, reads))
             elif kind == "else":
-                ptext, pexpr, pparent = self.d.ix.one(
-                    "SELECT text, expr, parent FROM ctx WHERE id=?", (parent,))
-                t = self._truth(pexpr, get)
+                _, ptext, pexpr, pparent = self._ctx(parent)
+                t = self._truth(pexpr, get) if not self.vhdl else \
+                    self._vtruth(ptext, scope, cycle, reads)
                 held = None if t is None else not t
                 levels.append((f"else of if ({ptext})", held, reads))
                 parent = pparent
+            elif kind in ("item", "arm", "default", "arm_default") and self.vhdl:
+                _, ptext, _, pparent = self._ctx(parent)
+                held = self._vcase(ptext, parent, cid, kind, scope, cycle, reads)
+                label = "others" if kind in ("default", "arm_default") else text
+                levels.append((f"case ({ptext}) {label}", held, reads))
+                parent = pparent
             elif kind in ("item", "arm", "default", "arm_default"):
-                ptext, pexpr, pparent = self.d.ix.one(
-                    "SELECT text, expr, parent FROM ctx WHERE id=?", (parent,))
+                _, ptext, pexpr, pparent = self._ctx(parent)
                 taken = self._case(pexpr, get)
                 want = -1 if kind in ("default", "arm_default") else \
                     json.loads(expr)["item"] if expr else None
@@ -200,6 +235,74 @@ class Joined:
             cid = parent
         levels.reverse()
         return ok, levels
+
+    def _ctx(self, cid: int) -> tuple:
+        """(kind, text, expr, parent) of a condition level; vhdl-scope has no expr."""
+        if self.vhdl:
+            kind, text, parent = self.d.ix.one(
+                "SELECT kind, text, parent FROM ctx WHERE id=?", (cid,))
+            return kind, text, None, parent
+        return self.d.ix.one("SELECT kind, text, expr, parent FROM ctx WHERE id=?", (cid,))
+
+    def _scope_of(self, inst) -> str | None:
+        """The trace scope of a design instance (its path mapped into the trace)."""
+        path = getattr(inst, "path", None)
+        return self.to_trace(path) if path else None
+
+    # VHDL: a condition is text; it is read as an expression over the instance's signals
+
+    def _veval(self, text: str, scope: str | None, cycle: int, reads: dict):
+        from . import expr as ex
+        if scope is None or not text:
+            return None
+        try:
+            e = ex.parse(text)
+        except QueryError:
+            return None
+        now = {}
+        for sg in ex.signals(e):
+            hit = self.tr._vars("lower(path)=lower(?)", (f"{scope}.{sg.name}",))
+            if not hit:
+                head = sg.name.split("[")[0]
+                hit = self.tr._vars("lower(path)=lower(?)", (f"{scope}.{head}",))
+            if hit:
+                sg.var = hit[0]
+                val = self.tr.at(hit[0], Point(cycle=cycle)) if cycle >= -1 else None
+                now[sg.var.shown] = val
+                reads.setdefault(self.to_design(hit[0].path) or hit[0].path, val)
+                continue
+            val = self.tr.enum_value(sg.name)
+            if val is None:
+                return None
+            sg.const = val
+        return e, ex.Env(now)
+
+    def _vtruth(self, text: str, scope: str | None, cycle: int, reads: dict) -> bool | None:
+        from . import expr as ex
+        got = self._veval(text, scope, cycle, reads)
+        if got is None:
+            return None
+        t = ex.truth(*got)
+        return None if t is None else bool(t)
+
+    def _vcase(self, selector: str, case_id: int, item_id: int, kind: str,
+               scope: str | None, cycle: int, reads: dict) -> bool | None:
+        """Whether a VHDL case item is the one taken: its choices against the selector;
+        others when no item before it matches."""
+        items = [(i, k, t) for i, k, t in self.d.ix.q(
+            "SELECT id, kind, text FROM ctx WHERE parent=? ORDER BY id", (case_id,))]
+        def matches(text: str) -> bool | None:
+            alts = [a.strip() for a in text.replace("|", ",").split(",") if a.strip()]
+            res = [self._vtruth(f"({selector}) == ({a})", scope, cycle, reads) for a in alts]
+            if True in res:
+                return True
+            return None if None in res else False
+        if kind not in ("default", "arm_default"):
+            return matches(next(t for i, k, t in items if i == item_id) or "")
+        others = [matches(t or "") for i, k, t in items if k not in ("default", "arm_default")]
+        if True in others:
+            return False
+        return None if None in others else True
 
     def _truth(self, expr: str | None, get) -> bool | None:
         if not expr:
@@ -388,10 +491,16 @@ def unmatched(tr: Trace, design_db: str | None, limit: int) -> Result:
         for inst in top.walk():
             for s in list(inst.ports) + list(inst.signals):
                 v = j.trace_var(s.path)
-                if v is None:
-                    design_only.append(s.path)
-                else:
+                tp = j.to_trace(s.path)
+                # a record or struct is its fields in a trace (req.valid, req.data)
+                fields = [] if v is not None or tp is None else \
+                    tr._vars("path GLOB ?", (tp.replace("[", "[[]") + ".*",))
+                if v is not None:
                     seen_trace.add(v.path)
+                elif fields:
+                    seen_trace.update(f.path for f in fields)
+                else:
+                    design_only.append(s.path)
     trace_only = []
     for _, sc in j.maps:
         for v in tr._vars("path LIKE ?", (sc + ".%",)):

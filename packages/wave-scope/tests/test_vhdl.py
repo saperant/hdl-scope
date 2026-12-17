@@ -54,3 +54,43 @@ def test_ghdl_vcd_says_what_it_left_out(run, tmp_path):
     out = run("build", "--trace", os.path.join(FIXTURES, "ghdl.vcd"), "--out",
               tmp_path / "v.db")[1]
     assert "note: the VCD says" in out and "state_q" in out and ".ghw" in out
+
+
+INDEX = os.path.join(FIXTURES, "vhdl", "index.db")
+
+
+@pytest.fixture(scope="module")
+def joined(tmp_path_factory):
+    pytest.importorskip("vhdl_scope")
+    from wave_scope.build import build
+    out = str(tmp_path_factory.mktemp("vj") / "t.db")
+    build(os.path.join(FIXTURES, "ghdl.ghw"), out, design=INDEX)
+    return out
+
+
+def test_why_in_vhdl(run, joined, monkeypatch):
+    monkeypatch.chdir(os.path.dirname(INDEX))  # the index's files are relative to it
+    out = run("why", "--db", joined, "u_acc.acc_q", "@12")[1].splitlines()
+    assert out[0] == "top.u_acc.acc_q = 0x1a @12 (since @12; before 0x12)"
+    assert out[1].startswith("  <- process edge clk @11, ")
+    assert out[1].endswith("acc.vhd:43: acc_q <= acc_q + unsigned(in_data);  [taken]")
+    assert "       else of if (rst = '1'): true  (rst = 0)" in out
+    assert "       case (state_q) IDLE, SUM: true  (state_q = sum (0x1))" in out
+    assert "       else of if (state_q = IDLE): true  (state_q = sum (0x1))" in out
+    assert "       reads @11: acc_q = 0x12, in_data = 0x8" in out
+
+
+def test_why_not_in_vhdl(run, joined, monkeypatch):
+    monkeypatch.chdir(os.path.dirname(INDEX))  # the index's files are relative to it
+    out = run("why-not", "--db", joined, "state_q", "==", "IDLE", "@6")[1].splitlines()
+    i = next(k for k, ln in enumerate(out) if "acc.vhd:53: state_q <= IDLE;" in ln)
+    assert out[i].endswith("[not taken]  (assigns IDLE)")
+    assert out[i + 2].strip() == "case (state_q) EMIT: true  (state_q = emit (0x2))"
+    assert out[i + 3].strip() == "if (out_ready = '1'): false  (out_ready = 0)"
+
+
+def test_why_the_vhdl_reset(run, joined, monkeypatch):
+    monkeypatch.chdir(os.path.dirname(INDEX))  # the index's files are relative to it
+    out = run("why", "--db", joined, "u_acc.state_q", "@0")[1].splitlines()
+    assert out[1].endswith("acc.vhd:34: state_q <= IDLE;  [taken]")
+    assert out[2].strip() == "if (rst = '1'): true  (rst = 1)"

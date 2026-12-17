@@ -76,7 +76,7 @@ def test_no_design(run, indexed, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     code, _, err = run("why", "--db", indexed[1], "u_acc.acc_q", "@12", "--design",
                        tmp_path / "none.db")
-    assert code == 1 and "no slang-scope index" in err
+    assert code == 1 and "no slang-scope or vhdl-scope index" in err
 
 
 def test_build_index_gives_a_vcd_enums_and_directions(run, design, tmp_path):
