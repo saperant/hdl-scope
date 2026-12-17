@@ -16,13 +16,15 @@ wave-scope build --trace sim/dump.fst        # writes .wave-scope/trace.db
 wave-scope status                            # the clock it picked, cycles, period
 ```
 
-Check the clock in `status`. If the design has several clocks, name the one you care about:
+Check the clock and the reset in `status`. Run `wave-scope xcheck` once: x or z after reset
+(a register without a reset, an undriven input) is often the bug itself. If the design has several clocks, name the one you care about:
 `wave-scope rebuild --clock top.sys_clk`. After the simulation runs again, use `rebuild`.
 
 ## Places: cycles and times
 
 `@N` is cycle N: what rising edge N+1 samples. A register loaded at edge N shows its new
-value at `@N`, and the values that loaded it are at the cycle before. `@125ns` is a time. A failing
+value at `@N`, and the values that loaded it are at the cycle before. `@reset` is the first
+cycle out of reset (`@reset+3`, `--in @reset..`). `@125ns` is a time. A failing
 test usually reports a time, so convert with `value @125ns SIG`, which shows `since @N`.
 
 ## The loop for a failure

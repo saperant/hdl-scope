@@ -41,6 +41,10 @@ def status(tr: Trace) -> Result:
     else:
         r.lines.append("cycles: no clock found; @ takes a time (@120ns) or ticks "
                        "(`wave-scope rebuild --clock SIG` names one)")
+    if tr.reset:
+        level = "high" if m.get("reset_active") == "1" else "low"
+        r.lines.append(f"reset: {tr.reset}, active {level}, released "
+                       f"{tr.fmt_point(tr.reset_point())} (@reset)")
     others = [c for c in m.get("clocks", "").split() if c != tr.clock]
     if others:
         r.lines.append("other clocks: " + " ".join(others))
@@ -48,7 +52,8 @@ def status(tr: Trace) -> Result:
                       "signals": n_sig, "changes": n_chg, "unit": m["unit"],
                       "factor": int(m["factor"]), "end": tr.end, "clock": tr.clock,
                       "cycles": len(tr.edges), "clocks": m.get("clocks", "").split(),
-                      "stale": bool(stale)})
+                      "stale": bool(stale), "reset": tr.reset,
+                      "reset_end": tr.reset_point().cycle if tr.reset and tr.clock else None})
     return r
 
 
@@ -272,6 +277,76 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
     return r
 
 
+def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Result:
+    """Signals with x or z bits in the cycles asked about (default: from @reset on)."""
+    if rng is None and tr.reset:
+        rng = "@reset.."
+    t0, t1 = tr.range_ticks(rng)
+    if pattern:
+        pat = pattern if any(c in pattern for c in "*?") else f"*{pattern}*"
+        cands = tr.find(pat)
+    else:
+        cands = tr._vars("width IS NOT NULL", ())
+    by_sid: dict[int, Var] = {}
+    for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
+        if v.width is not None:
+            by_sid.setdefault(v.sid, v)
+    bad = {sid for (sid,) in tr.con.execute("SELECT DISTINCT sid FROM chg WHERE v LIKE 'u%'")}
+    clocked = bool(tr.clock)
+    last = len(tr.edges) - 1 if clocked else tr.end
+    lo = (tr.cycle_of(t0) or 0 if clocked else t0) if t0 is not None else 0
+    hi = (tr.cycle_of(t1) if clocked else t1) if t1 is not None else last
+    found = []
+    for sid, v in by_sid.items():
+        if sid not in bad:
+            continue
+        rows = tr.con.execute("SELECT t, v FROM chg WHERE sid=? ORDER BY t", (sid,)).fetchall()
+        runs: list[list[int]] = []
+        for i, (t, val) in enumerate(rows):
+            if not val.startswith("u"):
+                continue
+            nxt = rows[i + 1][0] if i + 1 < len(rows) else None
+            if clocked:
+                a = tr.cycle_of(t)
+                a = 0 if a is None else a
+                b = (tr.cycle_of(nxt) - 1 if tr.cycle_of(nxt) is not None else -1) \
+                    if nxt is not None else last
+            else:
+                a, b = t, (nxt - 1 if nxt is not None else last)
+            a, b = max(a, lo), min(b, hi)
+            if a > b:
+                continue
+            if runs and runs[-1][1] + 1 >= a:
+                runs[-1][1] = max(runs[-1][1], b)
+            else:
+                runs.append([a, b])
+        if runs:
+            found.append((runs[0][0], v, runs))
+    found.sort(key=lambda f: (f[0], f[1].path))
+    r = Result()
+
+    def place(n: int) -> str:
+        return f"@{n}" if clocked else f"@{tr.fmt_tick(n)}"
+    for first, v, runs in found[:limit or None]:
+        total = sum(b - a + 1 for a, b in runs)
+        amount = f"{total} cycle{'s' if total != 1 else ''}" if clocked else tr.fmt_tick(total)
+        span = place(runs[0][0]) + ("" if runs[-1][1] == runs[0][0]
+                                    else f"..{place(runs[-1][1]).lstrip('@')}")
+        tail = ", to the end" if runs[-1][1] == hi and hi == last else ""
+        r.lines.append(f"{v.path}  x {span} ({amount} in {len(runs)} "
+                       f"run{'s' if len(runs) != 1 else ''}{tail})")
+        r.records.append({"signal": v.path, "first": first, "runs": runs, "total": total,
+                          "to_end": bool(tail)})
+    if limit and len(found) > limit:
+        r.lines.append(f"... {len(found) - limit} more (--limit 0 shows all)")
+    where = f" in {rng}" if rng else ""
+    if not found:
+        r.lines.append(f"no x or z{where} in {len(by_sid)} signals")
+    else:
+        r.lines.append(f"{len(found)} of {len(by_sid)} signals have x or z{where}")
+    return r
+
+
 def _columns(tr: Trace, names: list[str]) -> list[tuple[str, Var]]:
     """(header, variable) per column; a wildcard gives every signal it names."""
     cols: list[tuple[str, Var]] = []
@@ -365,4 +440,5 @@ def show(tr: Trace, names: list[str], rng: str | None, radix: str, limit: int,
     return r
 
 
-__all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when", "show"]
+__all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when", "show",
+           "xcheck"]

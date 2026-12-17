@@ -14,6 +14,7 @@ from .values import Value, decode, fmt, is_known, select
 
 UNITS = {"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12, "fs": -15, "as": -18, "zs": -21}
 AT = re.compile(r"^@?\s*(-?\d+(?:\.\d+)?)\s*([a-z]*)$", re.IGNORECASE)
+RESET_AT = re.compile(r"^@?reset\s*(?:([+-])\s*(\d+))?$", re.IGNORECASE)
 SELECT = re.compile(r"^(.*?)\[(\d+)(?::(\d+))?\]$")
 
 
@@ -156,7 +157,33 @@ class Trace:
 
     # ---- time --------------------------------------------------------------------------
 
+    @property
+    def reset(self) -> str | None:
+        return self.meta.get("reset") or None
+
+    def reset_point(self) -> Point:
+        """The first place out of reset: a cycle, or a time without a clock."""
+        if not self.reset:
+            raise QueryError("@reset: no reset found in the trace "
+                             "(`wave-scope rebuild --reset SIG` names one)")
+        t = int(self.meta["reset_end"])
+        if not self.clock:
+            return Point(tick=t)
+        n = bisect.bisect_right(self.edges, t) - 1  # the first cycle that samples it released
+        return Point(cycle=min(max(n, 0), len(self.edges) - 1))
+
     def parse_at(self, text: str) -> Point:
+        r = RESET_AT.match(text.strip())
+        if r:
+            p = self.reset_point()
+            k = int(r.group(2) or 0) * (-1 if r.group(1) == "-" else 1)
+            if p.cycle is None:
+                if k:
+                    raise QueryError(f"{text}: without a clock, @reset takes no cycle count")
+                return p
+            if p.cycle + k < 0:
+                raise QueryError(f"{text}: before cycle 0")
+            return self.parse_at(f"@{p.cycle + k}")
         m = AT.match(text.strip())
         if not m:
             raise QueryError(f"{text}: a place is @CYCLE (of {self.clock or 'no clock'}) "

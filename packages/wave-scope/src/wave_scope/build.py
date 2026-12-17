@@ -12,6 +12,8 @@ from . import db
 from .values import encode
 
 BATCH = 200_000
+RESET_NAME = re.compile(r"(^|_)(rst|reset|areset|aresetn|srst|arst|por)(_?n|_ni|_b|_l|_i|_in)?$",
+                        re.IGNORECASE)
 CLOCK_NAME = re.compile(r"(^|_)(clk|clock|aclk|ck)(_?\d*|_i|_in)?$", re.IGNORECASE)
 
 
@@ -53,7 +55,7 @@ def _enum_rows(sid: int, v) -> list[tuple[int, int, str]]:
     return out
 
 
-def build(trace: str, out: str, clock: str | None = None) -> dict:
+def build(trace: str, out: str, clock: str | None = None, reset: str | None = None) -> dict:
     """Index a trace; returns what the build found, for the summary line."""
     if not os.path.exists(trace):
         raise BuildError(f"no trace at {trace}")
@@ -124,6 +126,7 @@ def build(trace: str, out: str, clock: str | None = None) -> dict:
     if clk_path:
         sid = con.execute("SELECT sid FROM var WHERE path=?", (clk_path,)).fetchone()[0]
         n_edges = _write_edges(con, sid)
+    rst = _pick_reset(con, reset)
 
     st = os.stat(trace)
     meta = {
@@ -132,10 +135,13 @@ def build(trace: str, out: str, clock: str | None = None) -> dict:
         "format": str(w.file_format), "factor": str(factor), "unit": unit,
         "end": str(end), "clock": clk_path or "", "clock_arg": clock or "",
         "clocks": " ".join(clocks), "built": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "reset": rst[0] if rst else "", "reset_active": str(rst[1]) if rst else "",
+        "reset_end": str(rst[2]) if rst else "", "reset_arg": reset or "",
     }
     con.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
     db.finish(con, out)
     return {"vars": len(rows), "signals": len(reps), "changes": count, "clock": clk_path,
+            "reset": rst[0] if rst else None,
             "clocks": clocks, "cycles": n_edges, "seconds": time.monotonic() - start,
             "unit": unit, "factor": factor, "end": end, "out": out}
 
@@ -191,3 +197,41 @@ def _write_edges(con, sid: int) -> int:
         prev = v
     con.executemany("INSERT INTO edge VALUES (?,?)", edges)
     return len(edges)
+
+
+def _reset_shape(con, sid: int) -> tuple[int, int] | None:
+    """(active level, the time it is first released) for a 1-bit signal that starts
+    asserted and is released early, else None."""
+    rows = con.execute("SELECT t, v FROM chg WHERE sid=? ORDER BY t LIMIT 8", (sid,)).fetchall()
+    known = [(t, v) for t, v in rows if v in ("0", "1")]
+    if len(known) < 2 or len(rows) > 6:
+        return None
+    level = known[0][1]
+    for t, v in known[1:]:
+        if v != level:
+            return int(level), t
+    return None
+
+
+def _pick_reset(con, reset: str | None) -> tuple[str, int, int] | None:
+    """(path, active level, release time) of the reset: the one named, or one inferred by
+    name and shape (asserted from the start, released once or a few times)."""
+    if reset is not None:
+        hit = con.execute("SELECT path, sid, width FROM var WHERE path=? OR name=? "
+                          "ORDER BY length(path)", (reset, reset)).fetchall()
+        if not hit:
+            raise BuildError(f"--reset {reset}: no such signal in the trace")
+        if hit[0][2] != 1:
+            raise BuildError(f"--reset {reset}: a reset is one bit")
+        shape = _reset_shape(con, hit[0][1])
+        if shape is None:
+            raise BuildError(f"--reset {reset}: it is never released (no change from its "
+                             "first known value)")
+        return hit[0][0], *shape
+    for path, name, sid in con.execute(
+            "SELECT path, name, sid FROM var WHERE width=1 ORDER BY length(path), path"):
+        if RESET_NAME.search(name):
+            shape = _reset_shape(con, sid)
+            if shape:
+                return path, *shape
+    return None

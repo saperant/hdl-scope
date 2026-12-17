@@ -45,7 +45,10 @@ $ wave-scope when 'out_valid && !out_ready'
 
 The build picks a clock: the clock-like signal with the most rising edges, or `--clock SIG`.
 **`@N` is cycle N: the values that rising edge N+1 samples**, so a register loaded at edge N
-shows its new value at `@N`, and the inputs that loaded it are at the cycle before. A time with a unit
+shows its new value at `@N`, and the inputs that loaded it are at the cycle before.
+The build also finds the reset (a 1-bit signal named like one that starts asserted and is
+released, or `--reset SIG`): `@reset` is the first cycle out of reset, and `@reset+N`,
+`@reset-N` count from it. A time with a unit
 (`@125ns`, `@1.5us`) is the value at that instant, after every change at it. Without a clock,
 `@N` is the trace's ticks. Ranges are `@A..B`, and either end may be left out.
 
@@ -53,13 +56,14 @@ shows its new value at `@N`, and the inputs that loaded it are at the cycle befo
 
 | Command | Answers |
 |---|---|
-| `build --trace FILE [--clock SIG]` | index a VCD or FST into `.wave-scope/trace.db` |
+| `build --trace FILE [--clock SIG] [--reset SIG]` | index a VCD or FST into `.wave-scope/trace.db` |
 | `rebuild` | the same again, after a new simulation run |
-| `status` | the trace, the clock and period, other clocks, whether the trace changed since |
+| `status` | the trace, the clock and period, other clocks, the reset, whether the trace changed since |
 | `signals [PATTERN]` | names in the trace |
 | `value @T SIG...` | the value, since when, and the value before |
 | `changes SIG [@A..B]` | every change; counters and toggles folded into one line (`--no-fold`) |
 | `show SIG... [@A..B]` | a table: a row per cycle, a column per signal; repeated rows folded (`--no-fold`) |
+| `xcheck [PATTERN] [--in @A..B]` | signals with x or z bits, from `@reset` on: first cycle, how long, how many runs |
 | `when COND [--in @A..B] [--first N]` | the cycles where a condition holds, as runs |
 
 A name is a full path, a unique tail of one (`u_acc.acc_q`, `acc_q`) or a wildcard; a bit
