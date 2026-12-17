@@ -94,6 +94,21 @@ A signal with an enum type in the trace (FST from Verilator carries enum tables;
 none) prints its label beside the number (`state_q = EMIT (0x2)`), and a condition can name a
 label (`when 'state_q == EMIT'`).
 
+## From Python
+
+```python
+import wave_scope
+run = wave_scope.open("sim/dump.fst")         # indexes it, or reuses a fresh index
+run.value("u_acc.acc_q", "@12")               # {'signal': ..., 'value': 26, 'since': ...}
+run.when("out_valid && !out_ready")           # [{'from': 5, 'to': 5}, ...]
+run.check("req |-> ##[1:4] ack")["failures"]
+run.hint("@125ns", ["u_acc.acc_q"])           # wave-scope lines for a failure report
+```
+
+Every method returns the records `--json` prints. A cocotb test or a scoreboard can put
+`hint`'s lines in its failure message, so whoever reads it (an agent or a person) starts
+from the right cycle.
+
 ## Install and test
 
 ```
