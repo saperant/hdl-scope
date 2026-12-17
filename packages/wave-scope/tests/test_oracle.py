@@ -69,3 +69,16 @@ def test_when_against_brute_force(indexed, tr):
         res = query.when(tr, cond, f"@0..{last}", None, 0)
         got = [c for r in res.records for c in range(r["from"], r["to"] + 1)]
         assert got == want, cond
+
+
+def test_show_against_pywellen(indexed, tr):
+    edges, vals = oracle(indexed[0])
+    last = len(edges) - 2
+    names = ["cnt_q", "u_acc.acc_q", "tick_q[2:0]"]
+    res = query.show(tr, names, f"@0..{last}", "hex", 0, fold=False)
+    assert [r["cycle"] for r in res.records] == list(range(last + 1))
+    for r in res.records:
+        n = r["cycle"]
+        assert r["values"]["cnt_q"] == vals["cnt_q"][n]
+        assert r["values"]["u_acc.acc_q"] == vals["u_acc.acc_q"][n]
+        assert r["values"]["tick_q[2:0]"] == vals["tick_q"][n] & 7

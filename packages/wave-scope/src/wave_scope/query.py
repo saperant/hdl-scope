@@ -7,7 +7,7 @@ import os
 from dataclasses import dataclass, field
 
 from . import expr as ex
-from .trace import QueryError, Trace, Var
+from .trace import Point, QueryError, Trace, Var
 from .values import Value, fmt, is_known
 
 
@@ -254,4 +254,97 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
     return r
 
 
-__all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when"]
+def _columns(tr: Trace, names: list[str]) -> list[tuple[str, Var]]:
+    """(header, variable) per column; a wildcard gives every signal it names."""
+    cols: list[tuple[str, Var]] = []
+    for name in names:
+        if any(c in name for c in "*?"):
+            hit = tr.find(name)
+            if not hit:
+                raise QueryError(f"{name}: no such signal in the trace")
+            seen = set()
+            hit = [v for v in hit if not (v.sid in seen or seen.add(v.sid))]
+            prefix = os.path.commonprefix([v.path for v in hit]).rpartition(".")[0]
+            for v in hit:
+                head = v.shown[len(prefix) + 1:] if prefix and len(hit) > 1 else v.shown
+                cols.append((head, v))
+        else:
+            cols.append((name, tr.one(name)))
+    return cols
+
+
+def _samples(tr: Trace, v: Var, points: list[tuple[int, bool]]) -> list[Value | None]:
+    """The value at each (tick, strict) sample point, the points in time order."""
+    if not points:
+        return []
+    lo = points[0][0]
+    prior = tr.raw_at(v.sid, lo, True)
+    prior_v = v.apply(prior[1]) if prior else None
+    hist = list(tr.history(v, lo, points[-1][0]))
+    times = [t for t, _ in hist]
+    out = []
+    for t, strict in points:
+        i = (bisect.bisect_left if strict else bisect.bisect_right)(times, t)
+        out.append(hist[i - 1][1] if i else prior_v)
+    return out
+
+
+def show(tr: Trace, names: list[str], rng: str | None, radix: str, limit: int,
+         fold: bool = True) -> Result:
+    """A table: one row per cycle (or per change time without a clock), a column per signal."""
+    cols = _columns(tr, names)
+    t0, t1 = tr.range_ticks(rng)
+    if tr.clock:
+        c0 = tr.cycle_of(t0) if t0 is not None else 0
+        c0 = 0 if c0 is None else c0
+        c1 = tr.cycle_of(t1) if t1 is not None else len(tr.edges) - 1
+        rows = [(f"@{n}", n, None) for n in range(c0, (c1 if c1 is not None else -1) + 1)]
+        points = [tr.sample_tick(Point(cycle=n)) for _, n, _ in rows]
+    else:
+        lo = t0 if t0 is not None else 0
+        hi = t1 if t1 is not None else tr.end
+        ts = sorted({lo} | {t for _, v in cols for t, _ in tr.history(v, lo, hi)})
+        rows = [(f"@{tr.fmt_tick(t)}", None, t) for t in ts]
+        points = [(t, False) for t in ts]
+    vals = [_samples(tr, v, points) for _, v in cols]
+    cells = [[tr.fmt(v, vals[j][i], radix, both=False) for j, (_, v) in enumerate(cols)]
+             for i in range(len(rows))]
+    heads = [h for h, _ in cols]
+    widths = [max([len(heads[j])] + [len(c[j]) for c in cells]) for j in range(len(cols))]
+    first = max([len("cycle")] + [len(r[0]) for r in rows])
+
+    def line(lead: str, items: list[str]) -> str:
+        return (f"{lead:>{first}}  " + "  ".join(f"{c:<{w}}" for c, w in
+                                                zip(items, widths, strict=True))).rstrip()
+
+    r = Result()
+    r.lines.append(line("cycle" if tr.clock else "time", heads))
+    i = shown = 0
+    while i < len(rows):
+        if limit and shown >= limit:
+            r.lines.append(f"... {len(rows) - i} more rows (--limit 0, or a range @A..B)")
+            break
+        j = i + 1
+        while fold and j < len(rows) and cells[j] == cells[i]:
+            j += 1
+        r.lines.append(line(rows[i][0], cells[i]))
+        shown += 1
+        if j - i > 2:
+            last = rows[j - 1][0].lstrip("@")
+            r.lines.append(f"{rows[i + 1][0]}..{last}".rjust(first) + "  (no change)")
+            shown += 1
+        else:
+            j = i + 1
+        for k in range(i, j):
+            rec = {"cycle": rows[k][1]} if tr.clock else {"t": rows[k][2]}
+            rec["values"] = {h: _json(vals[c][k]) for c, (h, _) in enumerate(cols)}
+            labels = {h: tr.label(v, vals[c][k]) for c, (h, v) in enumerate(cols)
+                      if tr.label(v, vals[c][k]) is not None}
+            if labels:
+                rec["labels"] = labels
+            r.records.append(rec)
+        i = j
+    return r
+
+
+__all__ = ["Result", "QueryError", "status", "signals", "value", "changes", "when", "show"]

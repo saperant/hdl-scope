@@ -126,3 +126,29 @@ def test_enum_labels(run, tmp_path):
     assert by_label.startswith("@5..6  (2 cycles)")
     code, _, err = run("when", "--db", db, "state_q == NOPE")
     assert code == 1 and "NOPE: no such signal" in err
+
+
+def test_show(run, indexed):
+    _, db = indexed
+    out = run("show", "--db", db, "@10..13", "cnt_q", "u_acc.acc_q")[1].splitlines()
+    assert out[0].split() == ["cycle", "cnt_q", "u_acc.acc_q"]
+    assert out[3].split() == ["@12", "0x9", "0x1a"]  # loaded at edge 12, as `value` says
+    assert len(out) == 5
+    # repeated rows fold: rst stays 0 once released (@1 in Icarus's run, @2 in Verilator's)
+    out = run("show", "--db", db, "rst", "@0..9")[1].splitlines()
+    assert out[-1].strip().endswith("..9  (no change)") and len(out) <= 5
+    assert len(run("show", "--db", db, "rst", "@0..9", "--no-fold")[1].splitlines()) == 11
+    # one cycle, and --json
+    recs = json.loads(run("show", "--db", db, "cnt_q", "@12", "--json")[1])
+    assert recs == [{"cycle": 12, "values": {"cnt_q": 9}}]
+    code, _, err = run("show", "--db", db, "@1..2")
+    assert code == 1 and "at least one signal" in err
+
+
+def test_show_without_a_clock(run, tmp_path):
+    db = tmp_path / "c.db"
+    run("build", "--trace", write(tmp_path, "c.vcd", VCD), "--out", db)
+    out = run("show", "--db", db, "v", "a")[1].splitlines()
+    assert [ln.split() for ln in out] == [
+        ["time", "v", "a"], ["@0ns", "x", "0"], ["@10ns", "0b1x10", "1"],
+        ["@20ns", "0x3", "1"], ["@30ns", "0x3", "0"]]

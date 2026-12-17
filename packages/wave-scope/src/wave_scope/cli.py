@@ -55,6 +55,11 @@ def parser() -> argparse.ArgumentParser:
         (("name",), {}),
         (("range",), dict(nargs="?", help="@A..B")),
         (("--no-fold",), dict(action="store_true", help="one line per change")))
+    add("show", "a table of signals over cycles: a row per cycle, a column per signal",
+        (("args",), dict(nargs="+", metavar="name", help="signals, and a range @A..B "
+                                                         "anywhere among them")),
+        (("--no-fold",), dict(action="store_true",
+                              help="print every row (default: repeated rows folded)")))
     add("when", "the cycles (or times) where a condition holds",
         (("cond",), dict(nargs="+", help="e.g. 'out_valid && !out_ready' "
                                          "(quote it for the shell)")),
@@ -79,6 +84,17 @@ def _run(args) -> query.Result:
     if args.cmd == "changes":
         return query.changes(tr, args.name, args.range, args.radix, args.limit,
                              fold=not args.no_fold)
+    if args.cmd == "show":
+        rng = [a for a in args.args if a.startswith("@")]
+        names = [a for a in args.args if not a.startswith("@")]
+        if len(rng) > 1:
+            raise QueryError("show takes one range @A..B")
+        if rng and ".." not in rng[0]:
+            rng = [f"{rng[0]}..{rng[0]}"]
+        if not names:
+            raise QueryError("show needs at least one signal")
+        return query.show(tr, names, rng[0] if rng else None, args.radix, args.limit,
+                          fold=not args.no_fold)
     if args.cmd == "when":
         return query.when(tr, " ".join(args.cond), args.range, args.first, args.limit)
     raise QueryError(f"unknown command {args.cmd}")

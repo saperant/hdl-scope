@@ -26,6 +26,14 @@ $ wave-scope changes tick_q @14..40
    @17..32  0x0 .. 0xf (+1 every 1 cycle, 16 changes)
    @33..40  0x0 .. 0x7 (+1 every 1 cycle, 8 changes)
 
+$ wave-scope show @4..8 in_valid in_ready state_q acc_q
+cycle  in_valid  in_ready  state_q  acc_q
+   @4  1         1         SUM      0x6
+   @5  1         0         EMIT     0xa
+   @6  1         0         EMIT     0xa
+   @7  1         1         IDLE     0xa
+   @8  0         1         SUM      0x5
+
 $ wave-scope when 'out_valid && !out_ready'
 @5
 @29
@@ -51,6 +59,7 @@ shows its new value at `@N`, and the inputs that loaded it are at the cycle befo
 | `signals [PATTERN]` | names in the trace |
 | `value @T SIG...` | the value, since when, and the value before |
 | `changes SIG [@A..B]` | every change; counters and toggles folded into one line (`--no-fold`) |
+| `show SIG... [@A..B]` | a table: a row per cycle, a column per signal; repeated rows folded (`--no-fold`) |
 | `when COND [--in @A..B] [--first N]` | the cycles where a condition holds, as runs |
 
 A name is a full path, a unique tail of one (`u_acc.acc_q`, `acc_q`) or a wildcard; a bit

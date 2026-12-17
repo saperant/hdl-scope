@@ -29,7 +29,9 @@ test usually reports a time, so convert with `value @125ns SIG`, which shows `si
 
 1. Find where the bad value first appeared: `changes SIG` (folded counters make long
    histories short), or `when 'SIG != 8'h3c' --first 1`.
-2. Look at its inputs one cycle earlier: if it changed at `@12`, `value @11 a b c`. With slang-scope, `slang-scope
+2. Look at its inputs one cycle earlier: if it changed at `@12`, `value @11 a b c`, or
+   the cycles around it as a table: `show @8..12 SIG a b c` (a row per cycle).
+   With slang-scope, `slang-scope
    drivers SIG` or `fanin SIG` says which signals those are.
 3. Check the protocol around it: `when 'valid && !ready'`, `when 'state_q == 2' --in @A..B`.
 4. Repeat one step back until a value is wrong for a reason you can see in the RTL.
