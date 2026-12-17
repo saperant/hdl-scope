@@ -24,41 +24,72 @@ class Run:
         self.trace = trace
         self.index = index
 
-    # each returns the records of the command of the same name
+    # each returns the records of the command of the same name (what --json prints)
     def status(self) -> dict:
+        """The trace, its clock(s), reset and size."""
         return query.status(self.trace).records[0]
 
     def signals(self, pattern: str | None = None) -> list[dict]:
+        """The signals whose path matches a wildcard (all, without one)."""
         return query.signals(self.trace, pattern, 0).records
 
     def value(self, name: str, at: str, radix: str = "hex") -> dict:
+        """A signal at @CYCLE or @TIME: value, since when, what it was before."""
         return query.value(self.trace, [name], at, radix).records[0]
 
     def values(self, names: list[str], at: str) -> list[dict]:
+        """Several signals at one point."""
         return query.value(self.trace, names, at, "hex").records
 
     def changes(self, name: str, rng: str | None = None) -> list[dict]:
+        """Every change of a signal in a range (@A..B; default the whole run)."""
         return query.changes(self.trace, name, rng, "hex", 0, fold=False).records
 
     def when(self, cond: str, rng: str | None = None) -> list[dict]:
+        """The cycles an expression holds, as runs {'from', 'to'}."""
         return query.when(self.trace, cond, rng, None, 0).records
 
     def show(self, names: list[str], rng: str | None = None) -> list[dict]:
+        """A row per cycle with the signals' values."""
         return query.show(self.trace, names, rng, "hex", 0, fold=False).records
 
-    def check(self, prop: str, rng: str | None = None) -> dict:
+    def check(self, prop: str, rng: str | None = None, strict: bool = False) -> dict:
+        """An assertion (SVA subset) over the run: attempts and failures."""
         from .check import check
-        return check(self.trace, prop, rng, None, 0).records[0]
+        return check(self.trace, prop, rng, None, 0, strict).records[0]
 
-    def txn(self, iface: str, rng: str | None = None) -> list[dict]:
+    def txn(self, iface: str | None, rng: str | None = None, to: str | None = None,
+            expect: str | None = None, valid: str | None = None, ready: str | None = None,
+            data: list[str] | None = None) -> list[dict]:
+        """The transfers of an interface (None: the interfaces found); with to, the
+        latency to another; with expect, mismatches against a file of expected ones."""
         from .txn import txn
-        return txn(self.trace, iface, rng, "hex", 0).records
+        return txn(self.trace, iface, rng, "hex", 0, to, valid, ready, data, expect).records
 
     def xcheck(self, pattern: str | None = None, rng: str | None = None) -> list[dict]:
+        """Signals that are x or z after reset, the earliest first."""
         return query.xcheck(self.trace, pattern, rng, 0).records
 
     def cover(self, name: str, rng: str | None = None) -> dict:
+        """The values a signal took, and the enum labels it never did."""
         return query.cover(self.trace, name, rng, "hex", 0).records[0]
+
+    def diff(self, other: str, names: list[str] = (), first: bool = False) -> list[dict]:
+        """Where another run (a trace or an index) first differs, signal by signal."""
+        from .diff import diff, open_other
+        o = open_other(self.trace, other, self.index)
+        return diff(self.trace, o, list(names), first, "hex", 0, ("this", "other")).records
+
+    def why(self, name: str, at: str, depth: int = 1, design: str | None = None,
+            all: bool = False) -> dict:  # noqa: A002
+        """The assignment that drove a value, its conditions and reads (needs slang-scope)."""
+        from .design import why
+        return why(self.trace, name, at, depth, "hex", design, show_all=all).records[0]
+
+    def why_not(self, name: str, want: str, at: str, design: str | None = None) -> dict:
+        """The assignments that could have given want at a cycle, and why they did not."""
+        from .design import why
+        return why(self.trace, name, at, 1, "hex", design, want).records[0]
 
     @property
     def stale(self) -> bool:

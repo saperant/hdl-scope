@@ -71,3 +71,17 @@ def test_errors_and_parallel_opens(tmp_path):
         assert p.returncode == 0, e
         idx.append(o.strip())
     assert len(set(idx)) == 6 and all(os.path.dirname(i).startswith(str(tmp_path)) for i in idx)
+
+
+def test_diff_and_txn_from_python(tmp_path):
+    import os
+
+    from conftest import FIXTURES
+
+    import wave_scope
+    run = wave_scope.open(os.path.join(FIXTURES, "icarus.vcd"), index_dir=str(tmp_path))
+    recs = run.diff(os.path.join(FIXTURES, "icarus_mutant.vcd"))
+    assert recs[0]["cycle"] == 11 and recs[0]["signal"].endswith("u_acc.acc_q")
+    xs = run.txn("u_acc.in")
+    assert xs[0]["index"] == 0 and "in_data" in xs[0]["data"]
+    assert run.txn(None)

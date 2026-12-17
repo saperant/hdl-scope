@@ -44,7 +44,9 @@ gives a VCD enum labels, port directions and signedness.
 ## The loop for a failure
 
 1. Find where the bad value first appeared: `changes SIG` (folded counters make long
-   histories short), or `when 'SIG != 8'h3c' --first 1`.
+   histories short), or `when 'SIG != 8'h3c' --first 1`. When the testbench has its own
+   reference model in the trace, compare them: `when 'tb.y != tb.exp_y' --first 1`. When
+   the bad value is x, start with `xcheck`: the earliest x is usually the cause of the rest.
 2. Look at its inputs one cycle earlier: if it changed at `@12`, `value @11 a b c`, or
    the cycles around it as a table: `show @8..12 SIG a b c` (a row per cycle).
    With slang-scope, `slang-scope
@@ -66,8 +68,11 @@ and functions over cycles: `when '$rose(out_valid)'`, `$past(x, 2) != x`, `$stab
 `$fell`, `$changed`. Quote them for the shell. Comparisons with x or z bits are unknown, and
 `when` says for how long; `when 'sig === 'x'` or `'$isunknown(sig)'` finds them. Treat that
 as a finding, not noise: a register without a reset, or an input never driven. Enum labels
-print beside the number when the trace has them (FST), and conditions take them
-(`state_q == EMIT`).
+print beside the number when the trace has them (FST, or a VCD built with `--index`), and
+conditions take them (`state_q == EMIT`). Signed signals (known from `--index`, or integer
+types) compare signed and print negative with `--radix dec`.
+
+`--fail` makes `check`, `xcheck`, `diff` and `txn` exit 3 when they find something, for CI.
 
 `--json` on every command gives records. `--radix dec|bin` changes how vectors print.
 
