@@ -103,8 +103,9 @@ def test_no_clock_and_unknowns(run, tmp_path):
     out = run("when", "--db", db, "v == 3 || a")[1]
     assert out.splitlines() == [
         "@10ns..30ns", "1 run, 21ns in all; unknown (x or z in an operand) for 10ns, not counted"]
+    # 1x10 == 0011 is false, not unknown: a known bit already differs (as simulators do).
     out = run("when", "--db", db, "v == 3")[1]
-    assert "unknown (x or z in an operand) for 20ns, not counted" in out
+    assert "unknown (x or z in an operand) for 10ns, not counted" in out
 
 
 def test_no_index(run, tmp_path, monkeypatch):

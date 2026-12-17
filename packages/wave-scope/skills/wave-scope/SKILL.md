@@ -40,9 +40,11 @@ test usually reports a time, so convert with `value @125ns SIG`, which shows `si
 
 A name is a full path, a unique tail (`u_acc.acc_q`) or a wildcard; `bus[7:4]` selects bits.
 An ambiguous name lists its candidates. Pick one, or use `signals PATTERN`. Conditions are
-Verilog expressions (`== != < > && || ! & | ^ ~ + -`, `8'h2a`, `0x2a`). Quote them for the
-shell. Comparisons with x or z bits are unknown, and `when` says for how long. Treat that as
-a finding, not noise: a register without a reset, or an input never driven. Enum labels
+Verilog expressions with Verilog's widths (`=== << ?: {a,b} &bus`, `8'h2a`, `4'b10x1`, `'x`),
+and functions over cycles: `when '$rose(out_valid)'`, `$past(x, 2) != x`, `$stable`,
+`$fell`, `$changed`. Quote them for the shell. Comparisons with x or z bits are unknown, and
+`when` says for how long; `when 'sig === 'x'` or `'$isunknown(sig)'` finds them. Treat that
+as a finding, not noise: a register without a reset, or an input never driven. Enum labels
 print beside the number when the trace has them (FST), and conditions take them
 (`state_q == EMIT`).
 

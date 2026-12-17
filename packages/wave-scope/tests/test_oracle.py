@@ -15,6 +15,12 @@ CONDITIONS = [
     "in_valid && in_ready && in_last",
     "u_acc.acc_q > 8'd20 || tick_q[2:0] == 3",
     "u_acc.state_q == 2 && !(tick_q[0] ^ tick_q[1])",
+    "$rose(u_acc.out_valid)",
+    "$past(cnt_q) != cnt_q && !in_valid",
+    "$stable(u_acc.acc_q) && $past(tick_q, 3) == 4'd5",
+    "(u_acc.acc_q + cnt_q) >> 1 > 8'd30",
+    "{tick_q[1:0], in_last} == 3'b101",
+    "&tick_q[1:0] || u_acc.state_q === 2'b10",
 ]
 
 
@@ -58,13 +64,17 @@ def test_when_against_brute_force(indexed, tr):
     for cond in CONDITIONS:
         e = ex.parse(cond)
         vars_ = ex.bind(e, tr)
+        tails = {v.shown: next(t for t in SIGNALS if v.path.endswith("." + t.split("[")[0]))
+                 for v in vars_}
+        by = {v.shown: v for v in vars_}
+
+        def get(name, n, by=by, tails=tails):
+            return by[name].apply(vals[tails[name]][n]) if n >= 0 else None
         want = []
         for n in range(last + 1):
-            env = {}
-            for v in vars_:
-                tail = next(t for t in SIGNALS if v.path.endswith("." + t.split("[")[0]))
-                env[v.shown] = v.apply(vals[tail][n])
-            if ex.evaluate(e, env):
+            env = ex.Env({name: get(name, n) for name in by},
+                         lambda name, b, n=n: get(name, n - b))
+            if ex.truth(e, env):
                 want.append(n)
         res = query.when(tr, cond, f"@0..{last}", None, 0)
         got = [c for r in res.records for c in range(r["from"], r["to"] + 1)]

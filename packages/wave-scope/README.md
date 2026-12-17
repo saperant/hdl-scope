@@ -64,10 +64,15 @@ shows its new value at `@N`, and the inputs that loaded it are at the cycle befo
 
 A name is a full path, a unique tail of one (`u_acc.acc_q`, `acc_q`) or a wildcard; a bit
 select is taken too (`tick_q[2:0]`). An ambiguous name is an error that lists what it could
-mean. Conditions are Verilog expressions: `== != < <= > >= && || ! & | ^ ~ + -`, numbers as
-`42`, `0x2a`, `8'h2a`. A value with x or z bits makes a comparison unknown, which neither
-holds nor is hidden: `when` reports how long the condition was unknown. Every command takes
-`--json`.
+mean. Conditions are Verilog expressions with Verilog's precedence, widths and 4-state rules:
+every binary operator (`=== !==` and shifts included), unary reductions (`&bus`), `?:`,
+concatenation and replication (`{a, b}`, `{4{a}}`), numbers as `42`, `0x2a`, `8'h2a`,
+`4'b10x1`, `'x`. An 8-bit `a + b` wraps only where its context is 8 bits wide; an unsized
+decimal is 32 bits and signed. Functions: `$signed $unsigned $isunknown $onehot $onehot0
+$countones`, and over cycles `$past(e[, n]) $rose $fell $stable $changed`. A value with x
+or z bits makes a comparison unknown (unless known bits already differ), which neither holds
+nor is hidden: `when` reports how long the condition was unknown; `===` and `$isunknown`
+find x. Every command takes `--json`.
 
 A signal with an enum type in the trace (FST from Verilator carries enum tables; VCD has
 none) prints its label beside the number (`state_q = EMIT (0x2)`), and a condition can name a

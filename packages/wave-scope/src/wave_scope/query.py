@@ -183,6 +183,10 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
     uniq = {v.shown: v for v in vars_}
     t0, t1 = tr.range_ticks(rng)
     clocked = bool(tr.clock)
+    back = ex.depth(e)
+    if back and not clocked:
+        raise QueryError("$past, $rose, $fell, $stable and $changed count cycles; the index "
+                         "has no clock (`wave-scope rebuild --clock SIG`)")
 
     # Where each operand's sampled value changes: cycles with a clock, else ticks.
     def key_of(t: int) -> int:
@@ -205,7 +209,19 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
     hi = (len(tr.edges) - 1 if clocked else tr.end) if t1 is None else key_of(t1)
     # The sweep takes every change up to a key, so the window's first key sees the values
     # set before it.
-    keys = sorted({k for pts in series.values() for k, _ in pts if lo < k <= hi} | {lo})
+    # Looking back d cycles, the condition can change up to d cycles after an operand does.
+    changed = {k for pts in series.values() for k, _ in pts}
+    keys = sorted({k + i for k in changed for i in range(back + 1) if lo < k + i <= hi} | {lo})
+    pkeys = {n: [k for k, _ in pts] for n, pts in series.items()}
+
+    here = lo
+
+    def past(name: str, n: int) -> Value | None:
+        if here - n < 0:
+            return None
+        i = bisect.bisect_right(pkeys[name], here - n) - 1
+        return series[name][i][1] if i >= 0 else None
+    env = ex.Env({}, past)
 
     idx = {n: 0 for n in series}
     cur: dict[str, Value | None] = {n: None for n in series}
@@ -220,7 +236,9 @@ def when(tr: Trace, cond: str, rng: str | None, first: int | None, limit: int) -
                 i += 1
             idx[n] = i
         end = (keys[j + 1] - 1) if j + 1 < len(keys) else hi
-        res = ex.evaluate(e, cur)
+        here = k
+        env.now = cur
+        res = ex.truth(e, env)
         span = end - k + 1
         if res is None:
             unknown += span
