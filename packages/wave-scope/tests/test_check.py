@@ -12,7 +12,9 @@ def test_a_protocol_rule_the_fixture_breaks(run, indexed):
     assert out.splitlines() == [
         "in_valid && !in_ready |=> in_valid: 13 attempts in @reset.., 11 passed, 2 failed",
         "  failed @23: antecedent matched @23; the consequent has no match from @24",
+        "      @24: in_valid=0, in_ready=1",
         "  failed @47: antecedent matched @47; the consequent has no match from @48",
+        "      @48: in_valid=0, in_ready=1",
     ]
     rec = json.loads(run("check", "--db", indexed[1], "in_valid && !in_ready |=> in_valid",
                          "--first", "1", "--json")[1])[0]
@@ -38,7 +40,9 @@ def test_properties(run, indexed, prop, summary):
 def test_invariant_and_disable(run, indexed):
     out = run("check", "--db", indexed[1], "cnt_q < 8'd40", "--in", "@2..")[1].splitlines()
     assert out[0].endswith("60 attempts in @2.., 57 passed, 3 failed")
-    assert out[1] == "  failed @59: the condition does not hold"
+    # three failures in a row are one run, with the values where it starts
+    assert out[1] == "  failed @59..61 (3 attempts): the condition does not hold"
+    assert out[2].strip() == "@59: cnt_q=0x28"
     # sum_valid |-> out_ready fails where the sink stalls (tick_q[1:0] == 0); disable those
     base = run("check", "--db", indexed[1], "sum_valid |-> out_ready")[1].splitlines()[0]
     off = run("check", "--db", indexed[1],
@@ -58,3 +62,15 @@ def test_sequences_in_the_antecedent(run, indexed):
 def test_errors(bad):
     with pytest.raises(QueryError):
         ck.parse(bad)
+
+
+def test_fail_exit_status_and_strict(run, indexed):
+    db = indexed[1]
+    assert run("check", "--db", db, "in_valid && !in_ready |=> in_valid", "--fail")[0] == 3
+    assert run("check", "--db", db, "sum_valid |-> ##[0:2] out_ready", "--fail")[0] == 0
+    # an attempt open at the end: unfinished, or a failure with --strict
+    prop = "sum_valid |-> ##3 !sum_valid"
+    assert run("check", "--db", db, prop, "--in", "@2..", "--fail")[0] == 0
+    code, out, _ = run("check", "--db", db, prop, "--in", "@2..", "--strict", "--fail")
+    assert code == 3 and "did not match by the end of the trace" in out
+    assert run("xcheck", "--db", db, "--fail")[0] == 0

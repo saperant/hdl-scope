@@ -118,6 +118,7 @@ def diff(tr: Trace, other: Trace, patterns: list[str], first_only: bool, radix: 
         r.lines.append(f"no difference in {last + 1} cycles over {len(by_sid) - unmatched} "
                        f"signals" + (f" ({unmatched} only in {a})" if unmatched else ""))
         return r
+    r.findings = len(found)
     first = found[0][0]
     at_first = [f for f in found if f[0] == first]
     r.lines.append(f"first difference @{first}: {len(at_first)} signal"

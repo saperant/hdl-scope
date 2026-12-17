@@ -35,6 +35,10 @@ def parser() -> argparse.ArgumentParser:
     common.add_argument("--domain", metavar="CLOCK",
                         help="count cycles of another clock of the index (SIG, SIG:neg)")
     common.add_argument("--json", action="store_true", help="print JSON records")
+    common.add_argument("--fail", action="store_true",
+                        help="exit with status 3 when there are findings: failed checks "
+                             "(check), signals with x (xcheck), differences (diff), "
+                             "glitches (glitches); for CI")
     common.add_argument("--limit", type=int, default=60,
                         help="maximum result rows, 0 = no limit (default 60)")
     common.add_argument("--radix", choices=["hex", "dec", "bin"], default="hex",
@@ -91,7 +95,9 @@ def parser() -> argparse.ArgumentParser:
         (("prop",), dict(nargs="+", help="e.g. 'in_valid && !in_ready |=> in_valid' "
                                          "(quote it for the shell)")),
         (("--in",), dict(dest="range", help="only attempts in @A..B (default @reset..)")),
-        (("--first",), dict(type=int, help="only the first N failures")))
+        (("--first",), dict(type=int, help="only the first N runs of failures")),
+        (("--strict",), dict(action="store_true", help="an attempt still open at the end of "
+                                                       "the trace fails")))
     add("txn", "transfers on a valid/ready interface, with stalls and throughput; no name: "
         "the interfaces found",
         (("name",), dict(nargs="?", help="an interface: its scope and prefix (u_acc.in)")),
@@ -183,7 +189,8 @@ def _run(args) -> query.Result:
         return query.ports(tr, inst, at, args.radix)
     if args.cmd == "check":
         from .check import check
-        return check(tr, " ".join(args.prop), args.range, args.first, args.limit)
+        return check(tr, " ".join(args.prop), args.range, args.first, args.limit,
+                     args.strict, args.radix)
     if args.cmd == "txn":
         from .txn import txn
         name, rng = args.name, args.range
@@ -282,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         for line in res.lines:
             print(line)
+    if getattr(args, "fail", False) and res.findings:
+        return 3
     return 0
 
 

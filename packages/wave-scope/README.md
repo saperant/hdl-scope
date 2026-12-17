@@ -126,7 +126,9 @@ decimal is 32 bits and signed. Functions: `$signed $unsigned $isunknown $onehot 
 $countones`, and over cycles `$past(e[, n]) $rose $fell $stable $changed`. A value with x
 or z bits makes a comparison unknown (unless known bits already differ), which neither holds
 nor is hidden: `when` reports how long the condition was unknown; `===` and `$isunknown`
-find x. Every command takes `--json`.
+find x. Every command takes `--json`. With `--fail` a command exits with status 3 when it has findings: failed
+checks (`check`, `--strict` also fails attempts still open at the end), signals with x
+(`xcheck`), differences (`diff`), glitches (`glitches`): a CI job can run them as tests.
 
 A signal with an enum type in the trace (FST from Verilator carries enum tables; VCD has
 none) prints its label beside the number (`state_q = EMIT (0x2)`), and a condition can name a

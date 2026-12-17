@@ -97,11 +97,13 @@ def parse(text: str) -> Prop:
 
 
 def _conds(p: Prop) -> list:
-    out = list(p.cons.terms) + (list(p.ante.terms) if p.ante else [])
-    return out + ([p.disable] if p.disable is not None else [])
+    out = (list(p.ante.terms) if p.ante else []) + list(p.cons.terms)
+    return ([p.disable] if p.disable is not None else []) + out
 
 
-def check(tr: Trace, text: str, rng: str | None, first: int | None, limit: int) -> Result:
+def check(tr: Trace, text: str, rng: str | None, first: int | None, limit: int,
+          strict: bool = False, radix: str = "hex") -> Result:
+    """strict: an attempt unfinished at the end of the trace fails (a liveness check)."""
     if not tr.clock:
         raise QueryError("check counts cycles; the index has no clock")
     prop = parse(text)
@@ -184,8 +186,12 @@ def check(tr: Trace, text: str, rng: str | None, first: int | None, limit: int) 
             c_ends, over = ends(prop.cons, s)
             if c_ends:
                 passed += 1
-            elif over or s > c1:
+            elif (over or s > c1) and not strict:
                 unfinished += 1
+            elif over or s > c1:
+                fails.append({"at": k, "antecedent_end": a, "consequent_from": s,
+                              "why": f"antecedent matched @{k}; the consequent did not "
+                                     "match by the end of the trace (--strict)"})
             else:
                 span = _span(prop.cons, s, c1)
                 fails.append({"at": k, "antecedent_end": a, "consequent_from": s,
@@ -201,15 +207,45 @@ def check(tr: Trace, text: str, rng: str | None, first: int | None, limit: int) 
     if unfinished:
         summary += f", {unfinished} unfinished at the end of the trace"
     r.lines.append(summary)
+    # the values the property reads, where each failure looks: the consequent's start
+    def values_at(k: int) -> str:
+        if not (lo <= k <= c1):
+            return ""
+        return ", ".join(f"{n.rpartition('.')[2]}={tr.fmt(v, series[n][k - lo], radix, False)}"
+                         for n, v in vars_.items())
+    for f in fails:
+        k = f.get("consequent_from", f["at"])
+        f["values_at"] = min(k, c1)
+        f["values"] = {n: _jsonv(series[n][min(k, c1) - lo]) for n in vars_}
+    # consecutive failures of one kind are one line: a stuck handshake is one finding
+    groups: list[list[dict]] = []
+    for f in fails:
+        g = groups[-1] if groups else None
+        if g and f["at"] == g[-1]["at"] + 1 and \
+                f["why"].split(";")[-1].split(" from ")[0] == \
+                g[-1]["why"].split(";")[-1].split(" from ")[0]:
+            g.append(f)
+        else:
+            groups.append([f])
     cap = first if first is not None else limit
-    for f in fails[:cap or None]:
-        r.lines.append(f"  failed @{f['at']}: {f['why']}")
-    if cap and len(fails) > cap and first is None:
-        r.lines.append(f"  ... {len(fails) - cap} more failures (--limit 0 shows all)")
+    for g in groups[:cap or None]:
+        f = g[0]
+        span = f"@{f['at']}" + (f"..{g[-1]['at']} ({len(g)} attempts)" if len(g) > 1 else "")
+        vals = values_at(f["values_at"])
+        r.lines.append(f"  failed {span}: {f['why']}" +
+                       (f"\n      @{f['values_at']}: {vals}" if vals else ""))
+    if cap and len(groups) > cap and first is None:
+        r.lines.append(f"  ... {len(groups) - cap} more runs of failures (--limit 0 shows all)")
     r.records.append({"property": prop.text.strip(), "attempts": attempts, "passed": passed,
                       "failed": len(fails), "unfinished": unfinished,
                       "failures": fails[:cap or None]})
+    r.findings = len(fails)
     return r
+
+
+def _jsonv(v):
+    from .values import is_known
+    return v if v is None or is_known(v) else str(v)
 
 
 def _span(seq: Seq, start: int, last: int) -> int:

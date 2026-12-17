@@ -16,6 +16,7 @@ from .values import Text, Value, fmt, is_known
 class Result:
     lines: list[str] = field(default_factory=list)
     records: list[dict] = field(default_factory=list)
+    findings: int = 0  # what --fail counts: failed checks, signals with x, differences
 
 
 def status(tr: Trace) -> Result:
@@ -502,6 +503,7 @@ def glitches(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Res
                           "hidden": sorted(hidden)})
     if limit and len(found) > limit:
         r.lines.append(f"... {len(found) - limit} more (--limit 0 shows all)")
+    r.findings = len(found)
     if not found:
         r.lines.append(f"no signal changes more than once within a cycle of {tr.clock} "
                        f"({len(by_sid)} signals; clocks left out)")
@@ -667,6 +669,7 @@ def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Resul
                           "to_end": bool(tail)})
     if limit and len(found) > limit:
         r.lines.append(f"... {len(found) - limit} more (--limit 0 shows all)")
+    r.findings = len(found)
     where = f" in {rng}" if rng else ""
     if not found:
         r.lines.append(f"no x or z{where} in {len(by_sid)} signals")
