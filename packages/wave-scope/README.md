@@ -60,6 +60,10 @@ mean. Conditions are Verilog expressions: `== != < <= > >= && || ! & | ^ ~ + -`,
 holds nor is hidden: `when` reports how long the condition was unknown. Every command takes
 `--json`.
 
+A signal with an enum type in the trace (FST from Verilator carries enum tables; VCD has
+none) prints its label beside the number (`state_q = EMIT (0x2)`), and a condition can name a
+label (`when 'state_q == EMIT'`).
+
 ## Install and test
 
 ```

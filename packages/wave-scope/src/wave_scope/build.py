@@ -36,6 +36,23 @@ def _unit(ts: object) -> tuple[int, str]:
     return factor, unit or "ticks"
 
 
+def _enum_rows(sid: int, v) -> list[tuple[int, int, str]]:
+    """(sid, value, label) for a variable with an enum type in the trace."""
+    try:
+        et = v.enum_type
+    except Exception:  # an older reader without enum support
+        return []
+    if not et:
+        return []
+    out = []
+    for bits, label in et[1]:
+        try:
+            out.append((sid, int(bits, 2), label))
+        except ValueError:  # a label for a value with x or z bits
+            continue
+    return out
+
+
 def build(trace: str, out: str, clock: str | None = None) -> dict:
     """Index a trace; returns what the build found, for the summary line."""
     if not os.path.exists(trace):
@@ -50,6 +67,7 @@ def build(trace: str, out: str, clock: str | None = None) -> dict:
     vars_ = list(w.all_vars())
     widths: dict[int, int | None] = {}
     rows = []
+    enums = []
     seen: set[str] = set()
     for v in vars_:
         path = v.full_name
@@ -59,11 +77,13 @@ def build(trace: str, out: str, clock: str | None = None) -> dict:
         sid = _sid(v.signal_ref)
         width = None if (v.is_real or v.is_string) else v.bitwidth
         widths.setdefault(sid, width)
+        enums.extend(_enum_rows(sid, v))
         scope, _, name = path.rpartition(".")
         rows.append((path, name, scope, width, str(v.var_type).lower(),
                      str(v.direction).lower(), sid))
     con.executemany("INSERT INTO var(path, name, scope, width, kind, direction, sid) "
                     "VALUES (?,?,?,?,?,?,?)", rows)
+    con.executemany("INSERT OR IGNORE INTO enum VALUES (?,?,?)", enums)
 
     # One representative var per signal; signals in sid order, each one's changes in time
     # order, so rows go into the (sid, t) key in order.

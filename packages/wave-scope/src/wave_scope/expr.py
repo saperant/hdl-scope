@@ -42,6 +42,7 @@ class Num:
 class Sig:
     name: str
     var: Var | None = None
+    const: int | None = None  # an enum label, read as its value
 
 
 @dataclass
@@ -164,10 +165,24 @@ def signals(e) -> list[Sig]:
 
 
 def bind(e, trace: Trace) -> list[Var]:
+    """Resolve the names to signals; a name that is no signal may be an enum label."""
     out = []
+    labels = []
     for s in signals(e):
-        s.var = trace.one(s.name)
+        try:
+            s.var = trace.one(s.name)
+        except QueryError as err:
+            if trace.enums and "." not in s.name and "[" not in s.name \
+                    and "no such signal" in str(err):
+                labels.append((s, err))
+                continue
+            raise
         out.append(s.var)
+    for s, err in labels:
+        val = trace.enum_value(s.name, [v.sid for v in out])
+        if val is None:
+            raise err
+        s.const = val
     return out
 
 
@@ -184,6 +199,8 @@ def evaluate(e, env: dict[str, Value | None]) -> int | None:
     if isinstance(e, Num):
         return e.value
     if isinstance(e, Sig):
+        if e.var is None:
+            return e.const
         return _known(env.get(e.var.shown))
     op = e.op
     if op == "&&":

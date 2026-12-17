@@ -6,7 +6,7 @@ import os
 import sqlite3
 
 DEFAULT_DB = os.path.join(".wave-scope", "trace.db")
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -22,6 +22,9 @@ CREATE TABLE var(id INTEGER PRIMARY KEY, path TEXT UNIQUE, name TEXT, scope TEXT
 -- v: a known value as lower-case hex digits; with x or z bits 'u' and the bits, most
 -- significant first; a real 'r' and its repr; a string 's' and the text.
 CREATE TABLE chg(sid INTEGER, t INTEGER, v TEXT, PRIMARY KEY(sid, t)) WITHOUT ROWID;
+
+-- Enum labels of a variable, from the trace (FST carries enum tables; VCD does not).
+CREATE TABLE enum(sid INTEGER, value INTEGER, label TEXT, PRIMARY KEY(sid, value));
 
 -- Rising edges of the clock that defines cycles: edge n starts cycle n.
 CREATE TABLE edge(n INTEGER PRIMARY KEY, t INTEGER);

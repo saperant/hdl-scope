@@ -111,3 +111,18 @@ def test_no_index(run, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     code, _, err = run("status")
     assert code == 1 and "wave-scope build --trace FILE" in err
+
+
+def test_enum_labels(run, tmp_path):
+    # Verilator's FST carries acc's state_e; Icarus's VCD has no enum tables.
+    db = tmp_path / "t.db"
+    run("build", "--trace", FST, "--out", db)
+    out = run("value", "--db", db, "@5", "state_q")[1]
+    assert out.strip().endswith("state_q = EMIT (0x2) @5 (since @5; before SUM (0x1))")
+    rec = json.loads(run("value", "--db", db, "@5", "state_q", "--json")[1])[0]
+    assert rec["value"] == 2 and rec["label"] == "EMIT"
+    by_label = run("when", "--db", db, "state_q == EMIT")[1]
+    assert by_label == run("when", "--db", db, "state_q == 2")[1]
+    assert by_label.startswith("@5..6  (2 cycles)")
+    code, _, err = run("when", "--db", db, "state_q == NOPE")
+    assert code == 1 and "NOPE: no such signal" in err

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import db
-from .values import Value, decode, select
+from .values import Value, decode, fmt, is_known, select
 
 UNITS = {"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12, "fs": -15, "as": -18, "zs": -21}
 AT = re.compile(r"^@?\s*(-?\d+(?:\.\d+)?)\s*([a-z]*)$", re.IGNORECASE)
@@ -63,6 +63,9 @@ class Trace:
         self.clock = self.meta.get("clock") or None
         self.factor = int(self.meta["factor"])
         self.unit = self.meta["unit"]
+        self.enums: dict[int, dict[int, str]] = {}
+        for sid, val, label in con.execute("SELECT sid, value, label FROM enum"):
+            self.enums.setdefault(sid, {})[val] = label
 
     @classmethod
     def open(cls, path: str | None = None) -> Trace:
@@ -122,6 +125,34 @@ class Trace:
         return [p for (p,) in self.con.execute(
             "SELECT path FROM var WHERE sid=? AND path<>? ORDER BY length(path), path",
             (v.sid, v.path))]
+
+    # ---- enums -------------------------------------------------------------------------
+
+    def label(self, v: Var, val: Value | None) -> str | None:
+        """The enum label of a value, when the variable has an enum type in the trace."""
+        if v.hi is not None or val is None or not is_known(val):
+            return None
+        return self.enums.get(v.sid, {}).get(val)
+
+    def fmt(self, v: Var, val: Value | None, radix: str = "hex", both: bool = True) -> str:
+        """A value as printed: an enum's label (with the number, if both), else the number."""
+        num = fmt(val, v.bits, radix)
+        lab = self.label(v, val)
+        if lab is None:
+            return num
+        return f"{lab} ({num})" if both else lab
+
+    def enum_value(self, label: str, prefer: list[int] = ()) -> int | None:
+        """The value of an enum label: in the enums of the signals preferred, else in any."""
+        for sids in (list(prefer), list(self.enums)):
+            vals = {val for sid in sids for val, lab in self.enums.get(sid, {}).items()
+                    if lab == label}
+            if len(vals) == 1:
+                return vals.pop()
+            if len(vals) > 1:
+                raise QueryError(f"{label}: an enum label with several values "
+                                 f"({', '.join(map(str, sorted(vals)))}); compare with a number")
+        return None
 
     # ---- time --------------------------------------------------------------------------
 

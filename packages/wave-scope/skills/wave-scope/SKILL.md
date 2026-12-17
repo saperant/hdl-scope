@@ -40,6 +40,8 @@ A name is a full path, a unique tail (`u_acc.acc_q`) or a wildcard; `bus[7:4]` s
 An ambiguous name lists its candidates. Pick one, or use `signals PATTERN`. Conditions are
 Verilog expressions (`== != < > && || ! & | ^ ~ + -`, `8'h2a`, `0x2a`). Quote them for the
 shell. Comparisons with x or z bits are unknown, and `when` says for how long. Treat that as
-a finding, not noise: a register without a reset, or an input never driven.
+a finding, not noise: a register without a reset, or an input never driven. Enum labels
+print beside the number when the trace has them (FST), and conditions take them
+(`state_q == EMIT`).
 
 `--json` on every command gives records. `--radix dec|bin` changes how vectors print.

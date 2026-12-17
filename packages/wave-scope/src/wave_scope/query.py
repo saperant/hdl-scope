@@ -82,11 +82,14 @@ def value(tr: Trace, names: list[str], at: str, radix: str) -> Result:
             if set_at is not None:
                 tail.append(f"since {tr.fmt_at(set_at)}")
             if before is not None:
-                tail.append(f"before {fmt(before, v.bits, radix)}")
+                tail.append(f"before {tr.fmt(v, before, radix)}")
             extra = f" ({'; '.join(tail)})" if tail else ""
-            r.lines.append(f"{v.shown} = {fmt(cur, v.bits, radix)} {where}{extra}")
-        r.records.append({"signal": v.shown, "at": where, "value": _json(cur),
-                          "since": set_at, "before": _json(before)})
+            r.lines.append(f"{v.shown} = {tr.fmt(v, cur, radix)} {where}{extra}")
+        rec = {"signal": v.shown, "at": where, "value": _json(cur),
+               "since": set_at, "before": _json(before)}
+        if tr.label(v, cur) is not None:
+            rec["label"] = tr.label(v, cur)
+        r.records.append(rec)
     return r
 
 
@@ -119,9 +122,12 @@ def changes(tr: Trace, name: str, rng: str | None, radix: str, limit: int,
                               "last": _json(hist[i + run - 1][1])})
             i += run
         else:
-            r.lines.append(f"{tr.fmt_at(t):>10}  {fmt(val, v.bits, radix)}"
+            r.lines.append(f"{tr.fmt_at(t):>10}  {tr.fmt(v, val, radix)}"
                            + (f"  ({tr.fmt_tick(t)})" if tr.clock else ""))
-            r.records.append({"t": t, "cycle": tr.cycle_of(t), "value": _json(val)})
+            rec = {"t": t, "cycle": tr.cycle_of(t), "value": _json(val)}
+            if tr.label(v, val) is not None:
+                rec["label"] = tr.label(v, val)
+            r.records.append(rec)
             i += 1
         shown += 1
     if not hist:
@@ -164,7 +170,7 @@ def _run_line(tr: Trace, v: Var, run, radix: str) -> str:
         every = f"{cyc} cycle{'s' if cyc != 1 else ''}" if cyc else every
     span = f"{tr.fmt_at(t0)}..{tr.fmt_at(tn).lstrip('@')}"
     if len(run) > 2 and run[2][1] == a:
-        return (f"{span:>10}  {fmt(a, v.bits, radix)} <-> {fmt(b, v.bits, radix)} "
+        return (f"{span:>10}  {tr.fmt(v, a, radix)} <-> {tr.fmt(v, b, radix)} "
                 f"every {every}, {len(run)} changes")
     step = b - a
     return (f"{span:>10}  {fmt(a, v.bits, radix)} .. {fmt(last, v.bits, radix)} "
