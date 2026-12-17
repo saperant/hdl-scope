@@ -31,12 +31,14 @@ def test_why_a_register(run, joined):
     assert out[1].startswith("  <- always_ff posedge clk @11, ")
     assert out[1].endswith("acc.sv:32: acc_q <= (state_q == IDLE ? '0 : acc_q) + in_data;  "
                            "[taken]")
-    assert "       else of if (rst): true" in out
-    assert "       case (state_q) IDLE, SUM: true" in out
+    assert "       else of if (rst): true  (rst = 0)" in out
+    assert "       case (state_q) IDLE, SUM: true  (state_q = SUM (0x1))" in out
     assert "       reads @11: acc_q = 0x12, in_data = 0x8" in out
+    assert out[-1] == "  (1 assignment not taken; --all lists them)"
+    out = run("why", "--db", joined, "u_acc.acc_q", "@12", "--all")[1].splitlines()
     assert any(ln.startswith("  -- always_ff") and ln.endswith("acc_q <= '0;  [not taken]")
                for ln in out)
-    rec = json.loads(run("why", "--db", joined, "u_acc.acc_q", "@12", "--json")[1])[0]
+    rec = json.loads(run("why", "--db", joined, "u_acc.acc_q", "@12", "--json", "--all")[1])[0]
     assert [d["taken"] for d in rec["drivers"]] == [True, False]
 
 
@@ -53,7 +55,16 @@ def test_why_not(run, joined):
     assert out[0].startswith("why not top.u_acc.state_q == IDLE @6: it is ")
     i = next(k for k, ln in enumerate(out) if "EMIT: if (out_ready) state_q <= IDLE;" in ln)
     assert out[i].endswith("[not taken]  (assigns IDLE)")
-    assert out[i + 3].strip() == "if (out_ready): false"
+    assert out[i + 3].strip() == "if (out_ready): false  (out_ready = 0)"
+    # the assignments that give IDLE come first
+    assert out[1].endswith("(assigns IDLE)")
+
+
+def test_why_the_reset_at_cycle_0(run, joined):
+    out = run("why", "--db", joined, "u_acc.state_q", "@0")[1].splitlines()
+    assert out[1].startswith("  <- always_ff posedge clk before @0, ")
+    assert out[1].endswith("state_q <= IDLE;  [taken]")
+    assert out[2].strip() == "if (rst): true  (rst = 1)"
 
 
 def test_unmatched(run, joined):

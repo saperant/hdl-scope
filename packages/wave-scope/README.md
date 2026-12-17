@@ -56,24 +56,24 @@ as signed).
 $ wave-scope why u_acc.acc_q @12
 top.u_acc.acc_q = 0x1a @12 (since @12; before 0x12)
   <- always_ff posedge clk @11, rtl/acc.sv:32: acc_q <= (state_q == IDLE ? '0 : acc_q) + in_data;  [taken]
-       else of if (rst): true
-       case (state_q) IDLE, SUM: true
-       if (in_valid): true
+       else of if (rst): true  (rst = 0)
+       case (state_q) IDLE, SUM: true  (state_q = SUM (0x1))
+       if (in_valid): true  (in_valid = 1)
        reads @11: acc_q = 0x12, in_data = 0x8
-       conditions read @11: state_q = SUM (0x1), in_valid = 1, rst = 0
-  -- always_ff posedge clk @11, rtl/acc.sv:24: acc_q <= '0;  [not taken]
-       if (rst): false
+  (1 assignment not taken; --all lists them)
 
 $ wave-scope why-not state_q == IDLE @6
 ...
   -- always_ff posedge clk @5, rtl/acc.sv:36: EMIT: if (out_ready) state_q <= IDLE;  [not taken]  (assigns IDLE)
-       case (state_q) EMIT: true
-       if (out_ready): false
+       else of if (rst): true  (rst = 0)
+       case (state_q) EMIT: true  (state_q = EMIT (0x2))
+       if (out_ready): false  (out_ready = 0)
 ```
 
 A register's value at `@N` is explained by the edge that loaded it, from the values of the
-cycle before; a combinational one from the same cycle; port connections are followed
-through. `--depth N` walks further back through the taken assignment's inputs. `unmatched`
+cycle before (a reset at time 0 by what the first edge samples, `before @0`); a
+combinational one from the same cycle; port connections are followed through. `why-not`
+lists the assignments that would give the value first. `--depth N` walks further back through the taken assignment's inputs. `unmatched`
 lists design signals missing from the trace and the reverse. Install with
 `pip install 'wave-scope[design]'`.
 

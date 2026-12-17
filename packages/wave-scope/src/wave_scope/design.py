@@ -125,12 +125,14 @@ class Joined:
         key = (dpath, cycle)
         if key not in self._val_cache:
             v = self.trace_var(dpath)
-            self._val_cache[key] = None if v is None or cycle < 0 else \
+            # cycle -1: before the first edge, what the first edge samples (a reset at @0)
+            self._val_cache[key] = None if v is None or cycle < -1 else \
                 self.tr.at(v, Point(cycle=cycle))
         return self._val_cache[key]
 
-    def ref_value(self, inst, cycle: int):
-        """The function exprtree's evaluator calls for a signal ref, at a cycle."""
+    def ref_value(self, inst, cycle: int, seen: dict | None = None):
+        """The function exprtree's evaluator calls for a signal ref, at a cycle; each
+        signal read goes into seen (path: value), when given."""
         def get(ref):
             sym_id, fkind, fa, fb = ref
             node = self.tracer.piece(inst, (sym_id, fkind, fa, fb, None, None),
@@ -138,6 +140,8 @@ class Joined:
             if node is None:
                 return None
             val = self.value(node.path, cycle)
+            if seen is not None:
+                seen.setdefault(node.path, val)
             if val is None or isinstance(val, float):
                 return None
             return val
@@ -153,26 +157,27 @@ class Joined:
 
     def conditions(self, flow_id: int | None, inst, cycle: int) -> tuple[bool | None, list]:
         """Whether the conditions around an assignment held at a cycle (None: unknown),
-        and each level: (text, holds, why)."""
+        and each level: (text, holds, {signal path: value read})."""
         if flow_id is None:
             return True, []
         row = self.d.ix.one("SELECT ctx_id FROM flow WHERE id=?", (flow_id,))
         cid = row[0] if row else None
         levels = []
         ok: bool | None = True
-        get = self.ref_value(inst, cycle)
         while cid is not None:
             kind, text, expr, parent = self.d.ix.one(
                 "SELECT kind, text, expr, parent FROM ctx WHERE id=?", (cid,))
+            reads: dict = {}
+            get = self.ref_value(inst, cycle, reads)
             if kind == "if":
                 held = self._truth(expr, get)
-                levels.append((f"if ({text})", held))
+                levels.append((f"if ({text})", held, reads))
             elif kind == "else":
                 ptext, pexpr, pparent = self.d.ix.one(
                     "SELECT text, expr, parent FROM ctx WHERE id=?", (parent,))
                 t = self._truth(pexpr, get)
                 held = None if t is None else not t
-                levels.append((f"else of if ({ptext})", held))
+                levels.append((f"else of if ({ptext})", held, reads))
                 parent = pparent
             elif kind in ("item", "arm", "default", "arm_default"):
                 ptext, pexpr, pparent = self.d.ix.one(
@@ -182,12 +187,12 @@ class Joined:
                     json.loads(expr)["item"] if expr else None
                 held = None if taken is None or want is None else taken == want
                 label = "default" if want == -1 else (text or f"item {want}")
-                levels.append((f"case ({ptext}) {label}", held))
+                levels.append((f"case ({ptext}) {label}", held, reads))
                 parent = pparent
             elif kind == "case":
                 pass  # the selector level: its items say which branch
             else:  # a loop: the iteration is not known from the trace
-                levels.append((f"{kind} ({text})", None))
+                levels.append((f"{kind} ({text})", None, reads))
             if levels and levels[-1][1] is False:
                 ok = False
             elif levels and levels[-1][1] is None and ok is not False:
@@ -229,14 +234,22 @@ def _short(path: str | None) -> str:
     return path if rel.startswith("..") else rel
 
 
+def _at(n: int) -> str:
+    """A cycle as printed; -1 is what the first edge samples (a reset at time 0)."""
+    return f"@{n}" if n >= 0 else "before @0"
+
+
 def _since(tr: Trace, v: Var, n: int) -> int | None:
     set_at, _ = tr.since(v, Point(cycle=n))
     return tr.cycle_of(set_at) if set_at is not None else None
 
 
 def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
-                  seen: set, out: list, records: list, why_not: str | None = None) -> None:
-    """The drivers of a signal at cycle n, the active one first, its inputs below it."""
+                  seen: set, out: list, records: list, why_not: str | None = None,
+                  show_all: bool = False) -> None:
+    """The drivers of a signal at cycle n, the active one first, its inputs below it.
+    why shows the drivers not taken only with show_all; why-not shows them all, those
+    that assign the value wanted first."""
     tr = j.tr
     v = j.trace_var(sig.path)
     steps = sig.drivers()
@@ -257,7 +270,26 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
             at = (s if s is not None and s <= n else n) - 1
         ok, levels = j.conditions(st._e.flow_id, inst, at) if inst is not None else (None, [])
         rows.append((ok, st, at, levels))
-    rows.sort(key=lambda r: {True: 0, None: 1, False: 2}[r[0]])
+
+    def assigns(st) -> str | None:
+        if st.kind in TRANSPARENT or st._e.flow_id is None:
+            return None
+        row = j.d.ix.one("SELECT value FROM flow WHERE id=?", (st._e.flow_id,))
+        return row[0] if row and row[0] else None
+
+    hidden = 0
+    if why_not is not None:
+        rows.sort(key=lambda r: (assigns(r[1]) != why_not, {True: 0, None: 1, False: 2}[r[0]]))
+    else:
+        rows.sort(key=lambda r: {True: 0, None: 1, False: 2}[r[0]])
+        if not show_all and any(r[0] is not False for r in rows):
+            hidden = sum(1 for r in rows if r[0] is False)
+            rows = [r for r in rows if r[0] is not False]
+    here = sig.path.rpartition(".")[0] + "."
+
+    def short(path: str) -> str:
+        return path[len(here):] if path.startswith(here) else path
+
     for ok, st, at, levels in rows:
         where = f"{_short(st.file)}:{st.line}"
         if st.kind in TRANSPARENT:
@@ -276,34 +308,26 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
         state = {True: "taken", None: "open: a condition is unknown", False: "not taken"}[ok]
         clock = f" {st.clock}" if st.clock else ""
         val_note = ""
-        if why_not is not None:
-            value = j.d.ix.one("SELECT value FROM flow WHERE id=?", (st._e.flow_id,))
-            if value and value[0]:
-                val_note = f"  (assigns {value[0]})"
-        out.append(f"{indent}{mark} {st.kind}{clock} @{at}, {where}: {st.text}  [{state}]"
+        if why_not is not None and assigns(st):
+            val_note = f"  (assigns {assigns(st)})"
+        out.append(f"{indent}{mark} {st.kind}{clock} {_at(at)}, {where}: {st.text}  [{state}]"
                    f"{val_note}")
         rec = {"kind": st.kind, "file": st.file, "line": st.line, "cycle": at,
-               "taken": ok, "conditions": [{"text": t, "holds": h} for t, h in levels]}
+               "taken": ok, "conditions": [{"text": t, "holds": h, "reads": rd}
+                                           for t, h, rd in levels]}
         records.append(rec)
-        for text, held in levels:
+        for text, held, rd in levels:
             h = {True: "true", False: "false", None: "unknown"}[held]
-            out.append(f"{indent}     {text}: {h}")
+            ops = ", ".join(f"{short(p)} = {j.fmt_val(p, val, radix)}" for p, val in rd.items())
+            out.append(f"{indent}     {text}: {h}" + (f"  ({ops})" if ops else ""))
         if ok is False:
             continue
         data = []
-        here = sig.path.rpartition(".")[0] + "."
         for s in st.data:
             val = j.value(s.path, at)
-            short = s.path[len(here):] if s.path.startswith(here) else s.path
-            data.append(f"{short} = {j.fmt_val(s.path, val, radix)}")
-        ctrl = []
-        for s in {s.path: s for s in st.control}.values():
-            val = j.value(s.path, at)
-            ctrl.append(f"{s.path.rpartition('.')[2]} = {j.fmt_val(s.path, val, radix)}")
+            data.append(f"{short(s.path)} = {j.fmt_val(s.path, val, radix)}")
         if data:
-            out.append(f"{indent}     reads @{at}: " + ", ".join(data))
-        if ctrl:
-            out.append(f"{indent}     conditions read @{at}: " + ", ".join(ctrl))
+            out.append(f"{indent}     reads {_at(at)}: " + ", ".join(data))
         rec["reads"] = {s.path: j.value(s.path, at) for s in st.data}
         if depth > 1 and ok:
             for s in st.data:
@@ -311,13 +335,16 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
                     continue
                 seen.add(s.path)
                 val = j.value(s.path, at)
-                out.append(f"{indent}     {s.path} = {j.fmt_val(s.path, val, radix)} @{at}")
+                out.append(f"{indent}     {s.path} = {j.fmt_val(s.path, val, radix)} {_at(at)}")
                 _driver_lines(j, s, at, radix, indent + "       ", depth - 1, seen, out,
-                              records)
+                              records, show_all=show_all)
+    if why_not is None and hidden:
+        out.append(f"{indent}({hidden} assignment{'s' if hidden > 1 else ''} not taken; "
+                   "--all lists them)")
 
 
 def why(tr: Trace, name: str, at: str, depth: int, radix: str, design_db: str | None,
-        not_value: str | None = None) -> Result:
+        not_value: str | None = None, show_all: bool = False) -> Result:
     if not tr.clock:
         raise QueryError("why counts cycles; the index has no clock")
     j = Joined(tr, design_db)
@@ -342,7 +369,8 @@ def why(tr: Trace, name: str, at: str, depth: int, radix: str, design_db: str | 
     else:
         r.lines.append(head + (f" ({'; '.join(tail)})" if tail else ""))
     records: list = []
-    _driver_lines(j, sig, n, radix, "  ", depth, {sig.path}, r.lines, records, not_value)
+    _driver_lines(j, sig, n, radix, "  ", depth, {sig.path}, r.lines, records, not_value,
+                  show_all)
     r.records.append({"signal": sig.path, "trace": v.path, "cycle": n, "value": cur,
                       "since": s, "drivers": records})
     if not_value is not None:

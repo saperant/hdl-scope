@@ -122,7 +122,9 @@ def parser() -> argparse.ArgumentParser:
         "branch taken, the values it read (needs slang-scope)",
         (("name",), {}), (("at",), dict(help="@CYCLE or @TIME")),
         (("--depth",), dict(type=int, default=1, help="steps back through the active "
-                                                      "drivers' inputs (default 1)")), design)
+                                                      "drivers' inputs (default 1)")),
+        (("--all",), dict(action="store_true", dest="show_all",
+                          help="also the assignments not taken")), design)
     add("why-not", "why a signal does not have a value at a cycle: the assignments and the "
         "conditions that were false", (("name",), {}),
         (("eq",), dict(metavar="==")), (("want",), dict(metavar="VALUE")),
@@ -221,7 +223,8 @@ def _run(args) -> query.Result:
         if name.startswith("@"):
             name, at = at, name
         if args.cmd == "why":
-            return dz.why(tr, name, at, args.depth, args.radix, args.design)
+            return dz.why(tr, name, at, args.depth, args.radix, args.design,
+                          show_all=args.show_all)
         if args.eq != "==":
             raise QueryError("why-not SIG == VALUE @T")
         return dz.why(tr, name, at, 1, args.radix, args.design, args.want)
