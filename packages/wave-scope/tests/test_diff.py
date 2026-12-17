@@ -18,7 +18,7 @@ def _db(run, tmp_path):
 def test_a_design_difference(run, tmp_path):
     db = _db(run, tmp_path)
     out = run("diff", "--db", db, os.path.join(FIXTURES, "icarus_mutant.vcd"))[1].splitlines()
-    assert out[0] == "first difference @11: 4 signals"
+    assert out[0] == "first difference @11: 3 signals"  # tb.sum and tb.dut.sum are one net
     assert "  @11    tb.dut.u_acc.acc_q  0x12 (icarus.vcd) / 0x10 (icarus_mutant.vcd)" in out
     assert out[-1].startswith("no input differs at that cycle: the difference starts in the "
                               "design (look at tb.dut.u_acc.acc_q @11")

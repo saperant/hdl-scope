@@ -19,6 +19,15 @@ RESET_AT = re.compile(r"^@?reset\s*(?:([+-])\s*(\d+))?$", re.IGNORECASE)
 SELECT = re.compile(r"^(.*?)\[(\d+)(?::(\d+))?\]$")
 
 
+def internal(path: str) -> bool:
+    """A simulator's own variable, not the design's: Icarus's $ivl_for_loop0.i, _ivl_2."""
+    return any(part.startswith(("$", "_ivl_")) for part in path.split("."))
+
+
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class QueryError(db.Error):
     """A question the index cannot answer: an unknown or ambiguous name, a bad place."""
 
@@ -31,6 +40,12 @@ class Var:
     sid: int
     hi: int | None = None  # a bit select of the variable, when the name asked for one
     lo: int | None = None
+    net: int | None = None  # the net it is one of (var.net); None: its own
+
+    @property
+    def ident(self) -> int:
+        """What makes two names one signal: the net, or the signal id."""
+        return self.net if self.net is not None else self.sid
 
     @property
     def shown(self) -> str:
@@ -116,8 +131,8 @@ class Trace:
     # ---- names -------------------------------------------------------------------------
 
     def _vars(self, where: str, args: tuple) -> list[Var]:
-        return [Var(p, w, k, s) for p, w, k, s in self.con.execute(
-            f"SELECT path, width, kind, sid FROM var WHERE {where} ORDER BY path", args)]
+        return [Var(p, w, k, s, None, None, n) for p, w, k, s, n in self.con.execute(
+            f"SELECT path, width, kind, sid, net FROM var WHERE {where} ORDER BY path", args)]
 
     def find(self, name: str) -> list[Var]:
         """Every variable a name can mean: a full path, a unique tail of one, a wildcard."""
@@ -125,6 +140,14 @@ class Trace:
         hit = self._vars("path=?", (name,))
         if hit:
             return hit
+        if not any(c in name for c in "*?"):  # a tail, brackets taken literally (gen[2].x)
+            hit = [v for v in self._vars("name=?", (name.rsplit(".", 1)[-1],))
+                   if v.path == name or v.path.endswith("." + name)]
+            if not hit:
+                hit = [v for v in self._vars("path LIKE ? ESCAPE '\\'",
+                                             ("%." + _like(name),))]
+            if hit:
+                return hit
         m = SELECT.match(name)
         if m and not any(c in m.group(1) for c in "*?"):
             base = self.find(m.group(1))
@@ -136,17 +159,16 @@ class Trace:
             for v in base:
                 if v.width is None or hi >= v.width:
                     raise QueryError(f"{name}: {v.path} has {v.width or 'no'} bits")
-                out.append(Var(v.path, v.width, v.kind, v.sid, hi, lo))
+                out.append(Var(v.path, v.width, v.kind, v.sid, hi, lo, v.net))
             return out
-        if any(c in name for c in "*?["):
+        if any(c in name for c in "*?"):
             pat = name if "." in name.lstrip("*") or name.startswith("*") else "*." + name
-            like = pat.replace("*", "%").replace("?", "_")
-            cands = self._vars("path LIKE ? ESCAPE '\\'", (like.replace("[", "%"),))
-            return [v for v in cands if fnmatch.fnmatchcase(v.path, pat)
-                    or fnmatch.fnmatchcase(v.path, name)]
-        tail = name.rsplit(".", 1)[-1]
-        return [v for v in self._vars("name=?", (tail,))
-                if v.path == name or v.path.endswith("." + name)]
+            like = _like(pat).replace("*", "%").replace("?", "_")
+            cands = self._vars("path LIKE ? ESCAPE '\\'", (like,))
+            lit = pat.replace("[", "[[]")  # brackets are indexes here, not sets
+            return [v for v in cands if fnmatch.fnmatchcase(v.path, lit)
+                    or fnmatch.fnmatchcase(v.path, name.replace("[", "[[]"))]
+        return []
 
     def one(self, name: str) -> Var:
         hit = self.find(name)
@@ -154,7 +176,7 @@ class Trace:
             raise QueryError(f"{name}: no such signal in the trace "
                              "(`wave-scope signals PATTERN` lists names)")
         # Names of one signal (a port and its net) are one answer: the shortest path.
-        if len({v.sid for v in hit}) == 1 and len({(v.hi, v.lo) for v in hit}) == 1:
+        if len({v.ident for v in hit}) == 1 and len({(v.hi, v.lo) for v in hit}) == 1:
             return min(hit, key=lambda v: (len(v.path), v.path))
         listed = "\n  ".join(v.shown for v in hit[:12])
         more = f"\n  ... {len(hit) - 12} more" if len(hit) > 12 else ""

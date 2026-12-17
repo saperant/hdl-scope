@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import re
 import time
@@ -66,6 +67,15 @@ def _time_arg(text: str, factor: int, unit: str) -> int:
         raise BuildError(f"{text}: a time with a unit, e.g. 120us")
     t = Fraction(m.group(1)) * Fraction(10) ** (UNITS[m.group(2).lower()] - UNITS[unit]) / factor
     return int(t)
+
+
+ESCAPED_WORD = re.compile(r"\\([A-Za-z_][\w$]*)\.\[")
+
+
+def _clean(path: str) -> str:
+    """A dumper's name as the design writes it: Icarus's word of a memory, \\mem.[5],
+    is mem[5]."""
+    return ESCAPED_WORD.sub(r"\1[", path) if "\\" in path else path
 
 
 def _keep(path: str, name: str, scopes: list[str]) -> bool:
@@ -134,7 +144,7 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
     enums = []
     seen: set[str] = set()
     for v in vars_:
-        path = v.full_name
+        path = _clean(v.full_name)
         if path in seen:  # the same name dumped twice: keep the first
             continue
         seen.add(path)
@@ -159,9 +169,11 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
     count = 0
     batch: list[tuple[int, int, str]] = []
     insert = "INSERT INTO chg VALUES (?,?,?)"
+    digests: dict[int, str] = {}
     for sid in sorted(reps):
         width = widths.get(sid)
         prev_t, prev_v, last = None, None, None
+        first = len(batch)
         for t, value in reps[sid].signal:
             if t_to is not None and t > t_to:
                 break
@@ -181,6 +193,10 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
             if prev_v != last:
                 batch.append((sid, prev_t, prev_v))
             end = max(end, prev_t)
+        # what the signal did, to find one net dumped under several ids (a port and the
+        # net it connects to, as Icarus dumps them)
+        digests[sid] = hashlib.blake2b(repr(batch[first:]).replace(f"({sid},", "(").encode(),
+                                       digest_size=12).hexdigest()
         if len(batch) >= BATCH:
             con.executemany(insert, batch)
             count += len(batch)
@@ -188,6 +204,7 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
     con.executemany(insert, batch)
     count += len(batch)
 
+    _write_nets(con, digests)
     clk_path, clocks = _pick_clock(con, clock)
     if edge not in ("pos", "neg"):
         raise BuildError(f"--edge {edge}: pos or neg")
@@ -215,7 +232,7 @@ def _build(pending: list, trace: str, out: str, clock: str | None, reset: str | 
             "unit": unit, "factor": factor, "end": end, "out": out}
 
 
-def _clock_like(con, sid: int) -> tuple[int, int] | None:
+def _clock_like(con, sid: int, min_rises: int = 4) -> tuple[int, int] | None:
     """(rising edges, period) when a 1-bit signal is a clock, else None.
 
     A clock's rising edges are mostly one period apart; the other gaps are whole multiples
@@ -227,7 +244,7 @@ def _clock_like(con, sid: int) -> tuple[int, int] | None:
         if v == "1" and prev == "0":
             rises.append(t)
         prev = v
-    if len(rises) < 4:
+    if len(rises) < min_rises:
         return None
     gaps = [b - a for a, b in zip(rises, rises[1:], strict=False)]
     counts: dict[int, int] = {}
@@ -250,7 +267,8 @@ def _pick_clock(con, clock: str | None) -> tuple[str | None, list[str]]:
                 continue
             if sid in distinct:  # the same signal under several names: the shortest path
                 continue
-            cl = _clock_like(con, sid)
+            # a short run of a signal named like a clock: two edges do
+            cl = _clock_like(con, sid, 2 if by_name else 4)
             if cl:
                 distinct[sid] = (path, sid, *cl)
         return distinct
@@ -334,3 +352,31 @@ def _pick_reset(con, reset: str | None) -> tuple[str, int, int] | None:
             if shape:
                 return path, *shape
     return None
+
+
+def _write_nets(con, digests: dict[int, str]) -> None:
+    """var.net: one id for the signals that are one net. A name in a scope and the same
+    name, width and changes in a scope above it (a port and the net connected to it by
+    name, which Icarus dumps under two ids) are one net; the lowest signal id stands for
+    it. Siblings that only happen to agree (two unreset registers) stay apart."""
+    groups: dict[tuple, list[tuple[int, str]]] = {}
+    for sid, name, width, scope in con.execute(
+            "SELECT sid, name, width, scope FROM var ORDER BY length(scope)"):
+        if sid in digests:
+            groups.setdefault((name, width, digests[sid]), []).append((sid, scope))
+    parent: dict[int, int] = {}
+
+    def root(x: int) -> int:
+        while parent.get(x, x) != x:
+            x = parent[x]
+        return x
+    for members in groups.values():
+        for i, (a, sa) in enumerate(members):
+            for b, sb in members[i + 1:]:
+                if sb.startswith(sa + ".") or sa.startswith(sb + "."):
+                    ra, rb = root(a), root(b)
+                    if ra != rb:
+                        parent[max(ra, rb)] = min(ra, rb)
+    con.executemany("UPDATE var SET net=? WHERE sid=?",
+                    [(root(sid), sid) for sid in parent])
+    con.execute("UPDATE var SET net=sid WHERE net IS NULL")

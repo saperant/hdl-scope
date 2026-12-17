@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from .query import Result, _json, _samples
-from .trace import Point, QueryError, Trace, Var
+from .trace import Point, QueryError, Trace, Var, internal
 
 VALID = re.compile(r"^(?P<p>.*?)(?P<sep>_?)(?P<t>t?)valid(?P<suf>_[io]|_in|_out)?$", re.I)
 
@@ -28,7 +28,7 @@ class Iface:
 
 def find(tr: Trace) -> list[Iface]:
     out = []
-    rows = tr._vars("width IS NOT NULL", ())
+    rows = [v for v in tr._vars("width IS NOT NULL", ()) if not internal(v.path)]
     by_scope: dict[str, list[Var]] = {}
     for v in rows:
         by_scope.setdefault(v.path.rpartition(".")[0], []).append(v)

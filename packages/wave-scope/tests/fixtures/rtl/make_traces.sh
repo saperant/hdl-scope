@@ -13,6 +13,10 @@ for def in MUTANT LATE_RESET; do
     (cd "$work" && vvp -n sim >/dev/null)
     mv "$work/icarus.vcd" "../icarus_$(echo "$def" | tr A-Z a-z).vcd"
 done
+# Memory words, generate scopes and loop variables as Icarus dumps them.
+iverilog -g2012 -o "$work/sim" mem.sv
+(cd "$work" && vvp -n sim >/dev/null)
+mv "$work/d.vcd" ../icarus_mem.vcd
 verilator --cc --exe --build --trace-fst -Wno-fatal --Mdir "$work/obj" --top-module top \
     "$PWD/top.sv" "$PWD/acc.sv" "$PWD/tb_verilator.cpp" -o vtop >/dev/null
 (cd "$work" && obj/vtop)

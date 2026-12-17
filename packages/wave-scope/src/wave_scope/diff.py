@@ -7,7 +7,7 @@ import os
 from . import db
 from .build import build
 from .query import Result, _json
-from .trace import QueryError, Trace, Var
+from .trace import QueryError, Trace, Var, internal
 from .values import Value
 
 
@@ -94,7 +94,8 @@ def diff(tr: Trace, other: Trace, patterns: list[str], first_only: bool, radix: 
         vs = tr._vars("width IS NOT NULL OR 1", ())
     by_sid: dict[int, Var] = {}
     for v in sorted(vs, key=lambda v: (len(v.path), v.path)):
-        by_sid.setdefault(v.sid, v)
+        if not internal(v.path):
+            by_sid.setdefault(v.ident, v)
     theirs = {_key(v.path, strip): v for v in other._vars("1", ())}
     last = min(len(tr.edges), len(other.edges)) - 1
     found = []
@@ -137,9 +138,9 @@ def diff(tr: Trace, other: Trace, patterns: list[str], first_only: bool, radix: 
     else:
         deepest = max(at_first, key=lambda f: (f[1].path.count("."),
                                                f[1].kind in ("reg", "logic"), f[1].path))[1]
+        inputs = f"its inputs @{first - 1}" if first else "how it starts"
         r.lines.append("no input differs at that cycle: the difference starts in the design "
-                       f"(look at {deepest.path} @{first} and its inputs @{first - 1} in "
-                       "each run)")
+                       f"(look at {deepest.path} @{first} and {inputs} in each run)")
     if len(tr.edges) != len(other.edges):
         r.lines.append(f"the runs have {len(tr.edges)} and {len(other.edges)} cycles; "
                        f"compared @0..{last}")

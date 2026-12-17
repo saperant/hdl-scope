@@ -8,7 +8,7 @@ import os
 from dataclasses import dataclass, field
 
 from . import expr as ex
-from .trace import Point, QueryError, Trace, Var
+from .trace import Point, QueryError, Trace, Var, internal
 from .values import Text, Value, fmt, is_known
 
 
@@ -84,6 +84,8 @@ def signals(tr: Trace, pattern: str | None, limit: int) -> Result:
         r.records.append({"path": v.path, "width": v.width, "kind": v.kind})
     if limit and len(hit) > limit:
         r.lines.append(f"... {len(hit) - limit} more (--limit 0 shows all)")
+    if not hit:
+        r.lines.append(f"no signal matches {pattern}")
     return r
 
 
@@ -380,7 +382,8 @@ def toggles(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Resu
     by_sid: dict[int, Var] = {}
     for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
         if v.width and v.kind != "parameter":
-            by_sid.setdefault(v.sid, v)
+            if not internal(v.path):
+                by_sid.setdefault(v.ident, v)
     found = []
     for sid, v in by_sid.items():
         w = v.width
@@ -455,7 +458,8 @@ def glitches(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Res
     by_sid: dict[int, Var] = {}
     for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
         if v.sid not in clock_sids:
-            by_sid.setdefault(v.sid, v)
+            if not internal(v.path):
+                by_sid.setdefault(v.ident, v)
     found = []
     for sid, v in by_sid.items():
         q = "SELECT t, v FROM chg WHERE sid=?"
@@ -613,7 +617,8 @@ def xcheck(tr: Trace, pattern: str | None, rng: str | None, limit: int) -> Resul
     by_sid: dict[int, Var] = {}
     for v in sorted(cands, key=lambda v: (len(v.path), v.path)):
         if v.width is not None:
-            by_sid.setdefault(v.sid, v)
+            if not internal(v.path):
+                by_sid.setdefault(v.ident, v)
     bad = {sid for (sid,) in tr.con.execute("SELECT DISTINCT sid FROM chg WHERE v LIKE 'u%'")}
     clocked = bool(tr.clock)
     last = len(tr.edges) - 1 if clocked else tr.end
@@ -679,7 +684,7 @@ def _columns(tr: Trace, names: list[str]) -> list[tuple[str, Var]]:
             if not hit:
                 raise QueryError(f"{name}: no such signal in the trace")
             seen = set()
-            hit = [v for v in hit if not (v.sid in seen or seen.add(v.sid))]
+            hit = [v for v in hit if not (v.ident in seen or seen.add(v.ident))]
             prefix = os.path.commonprefix([v.path for v in hit]).rpartition(".")[0]
             for v in hit:
                 head = v.shown[len(prefix) + 1:] if prefix and len(hit) > 1 else v.shown

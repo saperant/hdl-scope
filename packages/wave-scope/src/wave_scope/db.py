@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 
 DEFAULT_DB = os.path.join(".wave-scope", "trace.db")
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -16,8 +16,10 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 -- One row per name in the trace. Several names can share one signal (sid): a port and the
 -- net it connects to, dumped once by the simulator. width is NULL for a real or a string.
 -- kind: the dumper's variable type (wire, reg, logic, real, string, ...).
+-- net: one id for names that are one net though dumped under several ids (a port and the
+-- net it connects to, in Icarus): the same leaf name and width, and the same changes.
 CREATE TABLE var(id INTEGER PRIMARY KEY, path TEXT UNIQUE, name TEXT, scope TEXT,
-                 width INTEGER, kind TEXT, direction TEXT, sid INTEGER);
+                 width INTEGER, kind TEXT, direction TEXT, sid INTEGER, net INTEGER);
 
 -- The value of a signal from time t (in the trace's ticks) on. Only real changes are
 -- stored: of several changes at one time the last, and a change to the same value never.
