@@ -28,6 +28,9 @@ class Kind:
     schema_version: str  # meta's schema value; an index with another is rebuilt
     build_hint: str      # how to build one, as a message says it: `slang-scope build ...`
     black_box: str       # an instance of nothing the build has: unknown module
+    a_unit: str          # what the design is made of: a module, an entity
+    missing_unit: str    # an instance of nothing the build has, said of {name}
+    has_ifdef: bool      # the language has `ifdef regions
 
 
 def create(path: str, schema: str) -> sqlite3.Connection:

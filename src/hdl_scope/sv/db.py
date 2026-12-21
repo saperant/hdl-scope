@@ -11,7 +11,8 @@ from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F
 SCHEMA_VERSION = "7"
 DEFAULT_DB = os.path.join(".slang-scope", "index.db")
 KIND = _core.Kind("slang-scope", DEFAULT_DB, "SLANG_SCOPE_DB", SCHEMA_VERSION,
-                  "`slang-scope build <slang args>`", "unknown module")
+                  "`slang-scope build <slang args>`", "unknown module", "a module",
+                  "module {name} is instantiated but its definition is not in the build", True)
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);

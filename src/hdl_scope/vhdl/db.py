@@ -15,7 +15,8 @@ from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F
 SCHEMA_VERSION = "v4"
 DEFAULT_DB = os.path.join(".vhdl-scope", "index.db")
 KIND = _core.Kind("vhdl-scope", DEFAULT_DB, "VHDL_SCOPE_DB", SCHEMA_VERSION,
-                  "`vhdl-scope build --top ENTITY FILES...`", "unbound component")
+                  "`vhdl-scope build --top ENTITY FILES...`", "unbound component", "an entity",
+                  "{name} is a component that no entity of the build is bound to", False)
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
