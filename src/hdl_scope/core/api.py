@@ -546,7 +546,6 @@ class Design:
     each language's index; use one of them."""
 
     _index: type[Index]  # the language's Index
-    _lang: str           # the language's package: hdl_scope.sv
 
     def __init__(self, db_path: str | None = None):
         # file names are reported relative to the directory the process is in right now
@@ -571,15 +570,11 @@ class Design:
         """Elaborate with the language's frontend (same arguments as its `build` command)
         and open the result. options go to the frontend: check=True (SystemVerilog) runs the
         self-check."""
-        index = cls._lang_module("index")
-        db_path = db_path or cls._index.kind.default_db
+        kind = cls._index.kind
+        index = importlib.import_module(f"{kind.lang}.index")  # the frontend
+        db_path = db_path or kind.default_db
         index.build(list(args), db_path, quiet=True, **options)
         return cls(db_path)
-
-    @classmethod
-    def _lang_module(cls, name: str):
-        """The language's own module: index (the frontend), checks."""
-        return importlib.import_module(f"{cls._lang}.{name}")
 
     def tracer(self, binds: bool = True) -> Tracer:
         if binds not in self._tracers:
@@ -716,7 +711,7 @@ class Design:
         return list(out.values())
 
     def _scope(self, root: Instance | str | None) -> list[Inst]:
-        checks = self._lang_module("checks")
+        from . import checks
 
         if isinstance(root, Instance):
             root = root.path
@@ -726,7 +721,7 @@ class Design:
                   binds: bool = True) -> list[Crossing]:
         """Clock domain crossings in an instance and below it (the whole design when root
         is None); with resets, reset domain crossings instead."""
-        checks = self._lang_module("checks")
+        from . import checks
 
         return [Crossing(Signal(self, c.dst), Signal(self, c.src), c.kind, c.src_domain,
                          c.dst_domain, self.ix.file(c.file_id), c.line)
@@ -737,7 +732,7 @@ class Design:
                  *, binds: bool = True) -> list[Finding]:
         """Structural findings: combinational loops, variables with several drivers,
         undriven and unread signals, floating inputs, flops without a reset value."""
-        checks = self._lang_module("checks")
+        from . import checks
 
         return [Finding(f.category, f.path, f.text, self.ix.file(f.file_id), f.line, f.count,
                         tuple(f.more))
@@ -746,7 +741,7 @@ class Design:
 
     def state_machines(self, root: Instance | str | None = None) -> list[StateMachine]:
         """State machines, one per elaboration (on its first instance below root)."""
-        checks = self._lang_module("checks")
+        from . import checks
 
         first: dict[int, list] = {}
         for i in self._scope(root):

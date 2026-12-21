@@ -14,11 +14,16 @@ from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F
 
 SCHEMA_VERSION = "v4"
 DEFAULT_DB = os.path.join(".vhdl-scope", "index.db")
-KIND = _core.Kind("vhdl-scope", DEFAULT_DB, "VHDL_SCOPE_DB", SCHEMA_VERSION,
-                  "`vhdl-scope build --top ENTITY FILES...`", "unbound component", "an entity",
-                  "{name} is a component that no entity of the build is bound to", False,
-                  "entity", True,
-                  ("loop", "multidriven", "undriven", "floating", "latch", "noreset", "unread"))
+KIND = _core.Kind(
+    tool="vhdl-scope", lang="hdl_scope.vhdl", default_db=DEFAULT_DB, env="VHDL_SCOPE_DB",
+    schema_version=SCHEMA_VERSION, build_hint="`vhdl-scope build --top ENTITY FILES...`",
+    frontend="GHDL", frontend_meta="ghdl", frontend_label="GHDL",
+    unit="entity", a_unit="an entity", black_box="unbound component",
+    a_black_box="an unbound component",
+    missing_unit="{name} is a component that no entity of the build is bound to",
+    param="generic", scope_sep=".", has_ifdef=False, nocase=True,
+    checks=("loop", "multidriven", "undriven", "floating", "latch", "noreset", "unread"),
+)
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);

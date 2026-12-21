@@ -10,11 +10,16 @@ from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F
 
 SCHEMA_VERSION = "7"
 DEFAULT_DB = os.path.join(".slang-scope", "index.db")
-KIND = _core.Kind("slang-scope", DEFAULT_DB, "SLANG_SCOPE_DB", SCHEMA_VERSION,
-                  "`slang-scope build <slang args>`", "unknown module", "a module",
-                  "module {name} is instantiated but its definition is not in the build", True,
-                  "module", False,
-                  ("loop", "multidriven", "undriven", "floating", "noreset", "unread"))
+KIND = _core.Kind(
+    tool="slang-scope", lang="hdl_scope.sv", default_db=DEFAULT_DB, env="SLANG_SCOPE_DB",
+    schema_version=SCHEMA_VERSION, build_hint="`slang-scope build <slang args>`",
+    frontend="slang", frontend_meta="pyslang", frontend_label="pyslang",
+    unit="module", a_unit="a module", black_box="unknown module",
+    a_black_box="an unknown module",
+    missing_unit="module {name} is instantiated but its definition is not in the build",
+    param="parameter", scope_sep="::", has_ifdef=True, nocase=False,
+    checks=("loop", "multidriven", "undriven", "floating", "noreset", "unread"),
+)
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);

@@ -26,4 +26,3 @@ from .core import Index
 class Design(_Design):
     __doc__ = _Design.__doc__
     _index = Index
-    _lang = "hdl_scope.sv"

@@ -20,18 +20,25 @@ class IndexError_(Exception):
 
 @dataclass(frozen=True)
 class Kind:
-    """One language's index."""
+    """One language's index, and the words its messages use."""
 
-    tool: str            # the command, as messages name it: slang-scope
+    tool: str            # the command: slang-scope
+    lang: str            # its package: hdl_scope.sv
     default_db: str      # .slang-scope/index.db
     env: str             # the variable that names the index: SLANG_SCOPE_DB
     schema_version: str  # meta's schema value; an index with another is rebuilt
     build_hint: str      # how to build one, as a message says it: `slang-scope build ...`
+    frontend: str        # what elaborates the design: slang
+    frontend_meta: str   # the meta key of its version: pyslang
+    frontend_label: str  # how the status line names that version: pyslang
+    unit: str            # what a design is made of: module
+    a_unit: str          # the same with its article: a module
     black_box: str       # an instance of nothing the build has: unknown module
-    a_unit: str          # what the design is made of: a module, an entity
+    a_black_box: str     # the same with its article: an unknown module
     missing_unit: str    # an instance of nothing the build has, said of {name}
+    param: str           # a value an instantiation sets: parameter
+    scope_sep: str       # between a package and its member: ::
     has_ifdef: bool      # the language has `ifdef regions
-    unit: str            # a_unit without its article
     nocase: bool         # names compare without case
     checks: tuple[str, ...]  # what `check` looks for (core.checks.CATEGORIES)
 
