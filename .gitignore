@@ -7,4 +7,4 @@
 .wave-scope/
 __pycache__/
 neorv32/
-spike/designs/
+spike/vhdl/designs/
