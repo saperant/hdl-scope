@@ -2,8 +2,8 @@
 
 Questions about simulation traces (VCD, FST, GHW), answered in a few grep-style lines, for AI
 agents and for people in a terminal. It is a sibling of
-[slang-scope](https://github.com/saperant/slang-scope) and
-[vhdl-scope](https://github.com/saperant/vhdl-scope). They say what *can* drive a signal;
+[slang-scope](../slang-scope) and
+[vhdl-scope](../vhdl-scope). They say what *can* drive a signal;
 wave-scope says what a signal *did* in a run. The goal (PLAN.md) is to answer "why does this
 signal have this value at this cycle", joining the trace with the scope tools' elaborated
 design.

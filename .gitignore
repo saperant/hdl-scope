@@ -1,0 +1,10 @@
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.slang-scope/
+.venv/
+.vhdl-scope/
+.wave-scope/
+__pycache__/
+neorv32/
+spike/designs/

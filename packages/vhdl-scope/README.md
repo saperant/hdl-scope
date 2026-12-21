@@ -1,7 +1,7 @@
 # vhdl-scope
 
 A cscope for elaborated VHDL, made for AI agents and for people in a terminal. It is the
-sibling of [slang-scope](https://github.com/saperant/slang-scope) (SystemVerilog): the same index, the same commands,
+sibling of [slang-scope](../slang-scope) (SystemVerilog): the same index, the same commands,
 the same output, with GHDL as the frontend.
 
 `vhdl-scope build` analyses and elaborates the design once with GHDL and stores the facts in

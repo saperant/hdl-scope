@@ -22,8 +22,8 @@ wave-scope = "wave_scope.cli:main"
 dev = ["pytest>=8", "ruff>=0.6", "slang-scope>=0.4", "vhdl-scope>=0.2"]
 
 [tool.uv.sources]
-slang-scope = { git = "https://github.com/saperant/slang-scope" }
-vhdl-scope = { git = "https://github.com/saperant/vhdl-scope" }
+slang-scope = { workspace = true }
+vhdl-scope = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

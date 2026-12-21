@@ -1,8 +1,15 @@
-name: ci
+name: slang-scope
 
 on:
   push:
+    branches: [main]
+    paths: ["packages/slang-scope/**", "pyproject.toml", "uv.lock", ".github/workflows/slang-scope.yml"]
   pull_request:
+    paths: ["packages/slang-scope/**", "pyproject.toml", "uv.lock", ".github/workflows/slang-scope.yml"]
+
+defaults:
+  run:
+    working-directory: packages/slang-scope
 
 jobs:
   test:
@@ -16,7 +23,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: uv sync --locked
+      - run: uv sync --locked --all-packages --all-extras
       - run: uv run ruff check
       - run: uv run pytest -q
 
@@ -28,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
-      - run: uv sync --locked
+      - run: uv sync --locked --all-packages --all-extras
       - run: git clone --depth 1 https://github.com/YosysHQ/picorv32 /tmp/picorv32
       - name: build with --self-check
         run: |
