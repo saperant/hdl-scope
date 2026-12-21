@@ -104,7 +104,15 @@ def parser() -> argparse.ArgumentParser:
                                   "whose asynchronous reset they do not share")),
         (("--unsynced",), dict(action="store_true",
                                help="leave out crossings that look like a synchronizer")),
-        no_binds)
+        no_binds,
+        (("--wavedrom",), dict(metavar="FILE", help="also draw the crossings: a WaveDrom "
+                                "logic diagram, FILE.json, FILE.svg or - (print the JSON)")))
+    add("schematic", "the gates and flip-flops that drive a signal, as a WaveDrom logic "
+        "diagram (text, or --wavedrom FILE)",
+        (("name",), {}),
+        (("--depth",), dict(type=int, default=2, help="levels of logic to expand (default 2)")),
+        (("--wavedrom",), dict(metavar="FILE", help="FILE.json (WaveJSON), FILE.svg, or - "
+                                                    "(print the JSON)")))
     add("check", "structural findings: combinational loops, multiple drivers, undriven and "
                  "unread signals, floating inputs, latches, flops without a reset value",
         (("root",), dict(nargs="?", help="instance path or entity (default: whole design)")),
@@ -258,6 +266,15 @@ def run(argv: list[str]) -> int:
             query.regs(ix, out, a.root, a.roots, a.no_binds)
         elif c == "cdc":
             query.cdc(ix, out, a.root, a.resets, a.unsynced, a.no_binds)
+            if a.wavedrom:
+                from ..core import schematic
+
+                schematic.cdc_diagram(ix, out, a.root, a.resets, a.unsynced, a.no_binds,
+                                      a.wavedrom)
+        elif c == "schematic":
+            from ..core import schematic
+
+            schematic.schematic_cmd(ix, out, a.name, a.depth, a.wavedrom)
         elif c == "check":
             query.check(ix, out, a.root, a.only, a.no_binds)
         elif c == "fsm":

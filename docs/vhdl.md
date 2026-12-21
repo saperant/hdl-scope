@@ -49,6 +49,7 @@ What text search cannot give, because it comes from elaboration:
 | What drives / reads this signal? | `drivers`, `loads` (one step), `fanin`, `fanout` (cones) |
 | How does A reach B? | `path A B` |
 | Registers, clocks, resets, crossings | `regs`, `cdc` |
+| The logic that drives a signal, as a diagram | `schematic SIG --wavedrom FILE` (a box per process with its inputs: VHDL expressions are not drawn as gates yet); `cdc --wavedrom FILE` |
 | State machines | `fsm` |
 | Loops, multiple drivers, undriven, unread, open inputs, latches | `check` |
 | Why is this not in the design? | `whynot NAME` |

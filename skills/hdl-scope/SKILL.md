@@ -74,7 +74,27 @@ needs GHDL to accept every unit the top needs, and a value for each generic of t
 6. With a passing run of the same test: `wave diff pass.fst --first` gives the first cycle
    where they differ and whether a stimulus or the design differs first.
 7. Repeat one step back until a value is wrong for a reason you can see in the RTL. Then
-   `export SIG... @A..B --gtkw view.gtkw` hands it to a person.
+   `export SIG... @A..B --gtkw view.gtkw` hands it to a person, or better, a report with
+   the evidence drawn (below).
+
+## Handing it over: diagrams and a PDF report
+
+Each of these draws a [WaveDrom](https://wavedrom.com) diagram: `--wavedrom fig.svg` writes
+the picture, `--wavedrom -` prints the WaveJSON.
+
+- `export SIG... @A..B --marker @N --wavedrom fig.svg`: the cycles around the failure.
+- `wave diff pass.fst SIG... --wavedrom fig.svg`: both runs lane under lane, red where they
+  differ, a line at the first difference.
+- `bits SIG @N --vs pass.fst`: which fields of a register differ between the runs (the
+  members of its packed struct, or `--fields mode:3:1,en:0`); `--wavedrom` draws the map.
+- `schematic SIG --depth 2 --wavedrom fig.svg`: the gates and flip-flops in front of a
+  signal, from its source; `cdc --unsynced --wavedrom fig.svg`: both sides of each
+  crossing, coloured by clock.
+
+To hand a root cause to a person, write it up in Markdown with these commands in
+`hdl-scope` blocks (each runs when the report is made; `--wavedrom -` becomes a figure, any
+other output is shown as printed) and run `hdl-scope report bug.md --strict`: a PDF beside
+it. The hdl-scope-report skill has the template; `examples/*/report.md` are complete ones.
 
 `@N` is cycle N: what rising edge N+1 samples. A register loaded at edge N shows its new
 value at `@N`; what loaded it is at `@N-1`. `@reset` is the first cycle out of reset.

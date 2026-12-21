@@ -49,6 +49,23 @@ SystemVerilog and traces need nothing more: pyslang and pywellen are wheels. VHD
 pyGHDL and libghdl from the same GHDL 6.1.0 build, which are not on PyPI; the development
 image in `.devcontainer` has them (see [docs/vhdl.md](docs/vhdl.md#install)).
 
+## Reports
+
+What the tools find can be drawn as [WaveDrom](https://wavedrom.com) diagrams: the cycles
+around a failure (`wave export ... --wavedrom`), a failing run against a passing one
+(`wave diff ... --wavedrom`), a register's fields in both runs (`wave bits ... --vs`), the
+logic in front of a signal (`sv schematic`) and both sides of each clock domain crossing
+(`sv cdc --wavedrom`). `hdl-scope report bug.md` turns a Markdown write-up whose
+`hdl-scope` blocks run those commands into a PDF, so an agent can hand a root cause to a
+person with the evidence drawn. See [docs/report.md](docs/report.md) and the examples, each
+with its RTL, traces, Markdown and PDF:
+
+| example | |
+| --- | --- |
+| [acc-regression](examples/acc-regression/report.pdf) | a regression found by comparing a failing run with a passing one |
+| [cdc-review](examples/cdc-review/report.pdf) | a clock domain crossing review, crossings drawn by clock |
+| [csr-fields](examples/csr-fields/report.pdf) | a register written from the wrong bits, field by field in two runs |
+
 ## Develop
 
 ```
@@ -66,7 +83,9 @@ uv run pytest -q          # tests/sv, tests/wave; tests/vhdl too where pyGHDL is
 | `src/hdl_scope/wave` | the trace index, and its join with either design index |
 | `src/hdl_scope/cli.py` | the `hdl-scope` command: which tool a command line is for |
 | `src/hdl_scope/mcp.py` | the MCP server (`hdl-scope mcp`, `slang-scope mcp`) |
-| `tests/sv`, `tests/vhdl`, `tests/wave` | the tests of each, with their fixtures |
+| `src/hdl_scope/wavedrom.py`, `src/hdl_scope/report.py` | WaveDrom diagrams drawn as SVG; `hdl-scope report` |
+| `tests/sv`, `tests/vhdl`, `tests/wave`, `tests/report` | the tests of each, with their fixtures |
+| `examples/` | reports made with `hdl-scope report`, with the designs and traces behind them |
 
 Both design indexes have the same tables (each language's `db.py`), so one copy of the code
 reads either. What a language says differently in its messages (module or entity, `pkg::x`

@@ -30,7 +30,8 @@ TOOLS = {
 # commands that are about a trace: they need no `wave` in front. value and why are also
 # slang-scope's older commands on a dump it attaches (`hdl-scope sv value ...`)
 TRACE_ONLY = {"value", "why", "signals", "changes", "scopes", "ports", "txn", "export",
-              "why-not", "unmatched", "cover", "toggles", "glitches", "xcheck", "when"}
+              "why-not", "unmatched", "cover", "toggles", "glitches", "xcheck", "when",
+              "bits"}
 
 SV_EXT = (".sv", ".v", ".svh", ".vh", ".svi", ".svp", ".verilog")
 VHDL_EXT = (".vhd", ".vhdl", ".vho", ".vht")
@@ -43,6 +44,7 @@ usage: hdl-scope COMMAND [ARGS...]          (hdl-scope {{sv,vhdl,wave}} --help f
   COMMAND ARGS          a query on the design index found here (drivers, fanin, tree, ...)
   value, why, when ...  a query on the trace index (wave COMMAND for status, show, diff)
   mcp [--cwd DIR]       serve all of it as MCP tools on stdin / stdout
+  report FILE.md        a bug report with live WaveDrom diagrams, to PDF or HTML
 
 {chr(10).join(f"  {name:<5} ARGS...      {text} (same as `{cmd}`)"
               for name, (cmd, text) in TOOLS.items())}
@@ -169,6 +171,9 @@ def run(argv: list[str]) -> int:
     if argv[0] == "--version":
         print(f"hdl-scope {__version__}")
         return 0
+    if argv[0] == "report":
+        from . import report
+        return report.main(argv[1:])
     if argv[0] == "mcp":
         from . import mcp
         return mcp.serve(argv[1:])

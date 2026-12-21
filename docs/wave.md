@@ -122,6 +122,9 @@ other gaps whole periods (a gated clock); with none named so, any such signal. A
 | `txn [IFACE] [@A..B] [--to IFACE] [--expect FILE] [--bursts]` | interfaces found (`x_valid`/`x_ready`, `vld`/`rdy`, `req`/`gnt`, `valid_i`/`ready_o`, AXI-Stream `tvalid`; or `--valid --ready --data`); transfers numbered `#N` with their data and waits; throughput, stalls, packets; protocol breaks (valid dropped or data changed while stalled); `--to`: latency to another interface, paired by id when both have one; `--expect`: compare with the expected transfers; `--bursts`: a line per burst (beats, id, response); AXI `ar --to r` checks each burst's beats against `arlen` and flags error responses |
 | `diff OTHER [SIG...] [--first]` | this run against another trace or index: the first cycle they differ, every signal's first difference, and whether an input (stimulus) or the design differs first |
 | `export SIG... [@A..B] --csv F --vcd F --gtkw F [--marker @T]` | a CSV with a row per cycle, a smaller VCD of those signals, a GTKWave save file with them and a marker |
+| `export SIG... @A..B --wavedrom F [--marker @T] [--title T]` | a WaveDrom timing diagram: the clock and a lane per signal, a column per cycle (up to 96), enum labels, a line at the marker; `F.json` WaveJSON, `F.svg` drawn, `-` printed |
+| `diff OTHER [SIG...] --wavedrom F [--window @A..B]` | each signal in both runs, lane under lane, the cycles where the other run differs in red and a line at the first difference (default window: 4 cycles before it to 8 after) |
+| `bits SIG @T [--vs OTHER] [--fields SPEC]` | a register's bit fields at a cycle; with `--vs`, the value in both runs and which fields differ. Fields are the members of a packed struct (from the design index), `--fields mode:3:1,en:0`, or else runs of equal and differing bits; `--wavedrom F` draws the register map |
 | `why SIG @T [--depth N]` | the assignment that drove the value, the branch taken, the values read (with slang-scope) |
 | `why-not SIG == V @T` | every assignment of the signal and the condition that was false |
 | `unmatched` | design signals not in the trace, trace signals not in the design |
@@ -147,6 +150,27 @@ checks (`check`, `--strict` also fails attempts still open at the end), signals 
 A signal with an enum type in the trace (FST from Verilator carries enum tables; VCD has
 none) prints its label beside the number (`state_q = EMIT (0x2)`), and a condition can name a
 label (`when 'state_q == EMIT'`).
+
+## Diagrams
+
+`export --wavedrom`, `diff --wavedrom` and `bits --wavedrom` write
+[WaveDrom](https://wavedrom.com) diagrams: WaveJSON (`F.json`, or `-` to print it), which
+the WaveDrom editor and the WaveDrom plugins of Sphinx, AsciiDoctor and MkDocs draw, or a
+finished picture (`F.svg`), drawn by hdl-scope itself with nothing else installed.
+`hdl-scope report` runs these commands from a Markdown write-up and makes a PDF; see
+[report.md](report.md).
+
+```
+$ wave-scope export in_valid in_ready state_q acc_q @6..14 --marker @11 --wavedrom fig.svg
+wrote fig.svg: a WaveDrom signal diagram
+$ wave-scope bits acc_q @11 --vs good.vcd
+tb.dut.u_acc.acc_q @11 = 0x10 (8 bits) in bad.vcd; 0x12 in good.vcd
+  field          bits      bad.vcd    good.vcd
+  -              [7:2]     0x4        0x4
+  -              [1]       0          1           differs
+  -              [0]       0          0
+1 of 3 fields differ
+```
 
 ## From Python
 
