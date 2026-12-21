@@ -6,21 +6,6 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 
-[manifest]
-members = [
-    "slang-scope",
-    "vhdl-scope",
-    "wave-scope",
-]
-
-[manifest.dependency-groups]
-dev = [
-    { name = "networkx", specifier = ">=3" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pywellen", specifier = ">=0.25" },
-    { name = "ruff", specifier = ">=0.6" },
-]
-
 [[package]]
 name = "colorama"
 version = "0.4.6"
@@ -28,6 +13,44 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
+]
+
+[[package]]
+name = "hdl-scope"
+version = "0.6.0"
+source = { editable = "." }
+dependencies = [
+    { name = "pyslang" },
+    { name = "pywellen" },
+]
+
+[package.optional-dependencies]
+graph = [
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "networkx", marker = "extra == 'graph'", specifier = ">=3" },
+    { name = "pyslang", specifier = ">=12.2" },
+    { name = "pywellen", specifier = ">=0.25" },
+]
+provides-extras = ["graph"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "networkx", specifier = ">=3" },
+    { name = "pytest", specifier = ">=8" },
+    { name = "ruff", specifier = ">=0.6" },
 ]
 
 [[package]]
@@ -224,116 +247,4 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/68/99/0965ccbdb7243221b33c89b9a7a4fbe58b3097794eeef86bd38afd405b47/ruff-0.17.8-py3-none-win32.whl", hash = "sha256:50575bffb2dca4d030675804713f9530aa96d5051af66311d42e5d791c80fdbe", size = 10031236, upload-time = "2026-12-17T17:07:16.763Z" },
     { url = "https://files.pythonhosted.org/packages/78/5d/dea1523ad4c93242561f12253f1abf8007da8f065670190e1262fc6144a5/ruff-0.17.8-py3-none-win_amd64.whl", hash = "sha256:8113402adfdac5d658656755bc8c56f457d28a9396aa6668c97d14df7f6a46d2", size = 10492674, upload-time = "2026-12-17T17:07:19.532Z" },
     { url = "https://files.pythonhosted.org/packages/e8/96/70da578a24876784bc3f79f4b7a1fa1b62e223d5583df41edd8794b23929/ruff-0.17.8-py3-none-win_arm64.whl", hash = "sha256:905fbc444636ab1625d9344b7a73053224a1012d18341d589cdce69b8f924c04", size = 9975276, upload-time = "2026-12-17T17:07:22.226Z" },
-]
-
-[[package]]
-name = "slang-scope"
-version = "0.5.0"
-source = { editable = "packages/slang-scope" }
-dependencies = [
-    { name = "pyslang" },
-]
-
-[package.optional-dependencies]
-graph = [
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-]
-wave = [
-    { name = "pywellen" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pytest" },
-    { name = "pywellen" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "networkx", marker = "extra == 'graph'", specifier = ">=3" },
-    { name = "pyslang", specifier = ">=12.2" },
-    { name = "pywellen", marker = "extra == 'wave'", specifier = ">=0.20" },
-]
-provides-extras = ["graph", "wave"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "networkx", specifier = ">=3" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "pywellen", specifier = ">=0.20" },
-    { name = "ruff", specifier = ">=0.6" },
-]
-
-[[package]]
-name = "vhdl-scope"
-version = "0.2.0"
-source = { editable = "packages/vhdl-scope" }
-
-[package.optional-dependencies]
-graph = [
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "networkx", marker = "extra == 'graph'", specifier = ">=3" }]
-provides-extras = ["graph"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "networkx", specifier = ">=3" },
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.6" },
-]
-
-[[package]]
-name = "wave-scope"
-version = "0.1.0"
-source = { editable = "packages/wave-scope" }
-dependencies = [
-    { name = "pywellen" },
-]
-
-[package.optional-dependencies]
-design = [
-    { name = "slang-scope" },
-]
-vhdl = [
-    { name = "vhdl-scope" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-    { name = "slang-scope" },
-    { name = "vhdl-scope" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "pywellen", specifier = ">=0.25" },
-    { name = "slang-scope", marker = "extra == 'design'", editable = "packages/slang-scope" },
-    { name = "vhdl-scope", marker = "extra == 'vhdl'", editable = "packages/vhdl-scope" },
-]
-provides-extras = ["design", "vhdl"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8" },
-    { name = "ruff", specifier = ">=0.6" },
-    { name = "slang-scope", editable = "packages/slang-scope" },
-    { name = "vhdl-scope", editable = "packages/vhdl-scope" },
 ]

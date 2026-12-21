@@ -1,10 +1,46 @@
-# The hdl-scope workspace: slang-scope (SystemVerilog), vhdl-scope (VHDL) and wave-scope
-# (simulation traces), each still its own package, locked together in one uv.lock.
-[tool.uv.workspace]
-members = ["packages/*"]
+[project]
+name = "hdl-scope"
+version = "0.6.0"
+description = "Cscope-style indexed exploration of RTL designs and simulation traces, for AI agents and people"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Saku Rantamäki" }]
+# VHDL also needs pyGHDL and libghdl of the same GHDL build, which are not on PyPI: see
+# docs/vhdl.md. Everything else installs from here.
+dependencies = ["pyslang>=12.2", "pywellen>=0.25"]
+
+[project.optional-dependencies]
+graph = ["networkx>=3"]
+
+[project.scripts]
+hdl-scope = "hdl_scope.cli:main"
+# the commands of the three tools this package replaces
+slang-scope = "hdl_scope.sv.cli:main"
+vhdl-scope = "hdl_scope.vhdl.cli:main"
+wave-scope = "hdl_scope.wave.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "networkx>=3", "pywellen>=0.25"]
+dev = ["pytest>=8", "ruff>=0.6", "networkx>=3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+# slang_scope, vhdl_scope and wave_scope keep the old imports working (hdl_scope/_compat.py)
+packages = ["src/hdl_scope", "src/slang_scope", "src/vhdl_scope", "src/wave_scope"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["spike"]  # experiments kept for the record, not maintained code
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
