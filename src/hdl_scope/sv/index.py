@@ -173,14 +173,7 @@ class Indexer:
         if fid is None:
             fid = len(self.files) + 1
             self.files[path] = fid
-            try:
-                st = os.stat(path)
-                mtime, size = st.st_mtime, st.st_size
-            except OSError:
-                mtime, size = None, None
-            digest = db.file_hash(path) if mtime is not None else None
-            self.con.execute("INSERT INTO file VALUES (?,?,?,?,?)",
-                             (fid, path, mtime, size, digest))
+            self.con.execute("INSERT INTO file VALUES (?,?,?,?,?)", (fid, path, *db.file_row(path)))
         return fid
 
     def buffer_file(self, buf) -> int | None:
@@ -831,7 +824,7 @@ class Indexer:
             value = self.text(rhs)
             if value is not None:
                 value = squash(value, 60)
-        self.rows["flow"].append((fid, proc_id, B.id, f, line, ctx, kind, value))
+        self.rows["flow"].append((fid, proc_id, B.id, f, line, ctx, kind, value, None))
         self.emit("access", fid, "w", B, targets)
         self.emit("access", fid, "r", B, reads)
         if ctrl:
@@ -1798,7 +1791,7 @@ class Indexer:
 
     def flush(self) -> None:
         marks = {
-            "sym": 13, "child": 9, "child_ifconn": 5, "proc": 8, "flow": 8, "access": 8,
+            "sym": 13, "child": 9, "child_ifconn": 5, "proc": 8, "flow": 9, "access": 8,
             "conn": 8, "conn_sym": 8, "ref": 5, "ctx": 7, "ctrl": 7, "field": 5, "type": 6,
             "gen": 9,
         }
@@ -2021,16 +2014,7 @@ def make_driver(args: list[str]):
 def command_files(args: list[str]) -> list[list]:
     """[path, mtime, size, hash] of the command files named in the arguments: when one of
     them changes, the list of sources may have, so the index is stale."""
-    out = []
-    for n, a in enumerate(args[:-1]):
-        if a in ("-f", "-F", "-C"):
-            path = os.path.abspath(args[n + 1])
-            try:
-                st = os.stat(path)
-                out.append([path, st.st_mtime, st.st_size, db.file_hash(path)])
-            except OSError:
-                out.append([path, None, None, None])
-    return out
+    return db.command_files(args, ("-f", "-F", "-C"))
 
 
 def build(args: list[str], db_path: str, *, quiet: bool = False, check: bool = False) -> dict:

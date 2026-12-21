@@ -44,17 +44,23 @@ uv run pytest -q          # tests/sv, tests/wave; tests/vhdl too where pyGHDL is
 
 | path | |
 | --- | --- |
-| `src/hdl_scope/sv` | SystemVerilog: the slang frontend and its query side |
-| `src/hdl_scope/vhdl` | VHDL: the GHDL frontend and its query side |
+| `src/hdl_scope/core` | what both design indexes share: the index file, name resolution, tracing, the Python API, the query commands, checks, diff, explanations |
+| `src/hdl_scope/sv` | SystemVerilog: the slang frontend (`index.py`), its tables and words (`db.py`), its command line |
+| `src/hdl_scope/vhdl` | VHDL: the GHDL frontend (`ghdl.py`, `index.py`), its tables and words (`db.py`), its command line |
 | `src/hdl_scope/wave` | the trace index, and its join with either design index |
 | `src/hdl_scope/cli.py` | the `hdl-scope` command |
 | `tests/sv`, `tests/vhdl`, `tests/wave` | the tests of each, with their fixtures |
 
+Both design indexes have the same tables (each language's `db.py`), so one copy of the code
+reads either. What a language says differently in its messages (module or entity, `pkg::x`
+or `pkg.x`, slang or GHDL) is its `db.KIND`. `sv.core`, `sv.query` and the other modules of
+the old layout re-export the shared ones.
+
 ## Next
 
-The two indexers share most of their schema, queries and checks (the VHDL one began as a
-copy of the SystemVerilog one). Moving that into one shared core under `src/hdl_scope`, so
-that each language keeps only its frontend, is the next step.
+The command lines are still one per language, with the same commands where both have them.
+One `hdl-scope` command that finds the design's language itself, with one MCP server and
+one skill, is the next step.
 
 ## License
 

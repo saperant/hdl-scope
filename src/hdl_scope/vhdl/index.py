@@ -120,12 +120,7 @@ class Indexer:
         if fid is None:
             fid = self.files[sfe] = len(self.files) + 1
             path = self.src.path(sfe)
-            try:
-                st = os.stat(path)
-                mtime, size = st.st_mtime, st.st_size
-            except OSError:
-                mtime = size = None
-            self.con.execute("INSERT INTO file VALUES (?,?,?,?)", (fid, path, mtime, size))
+            self.con.execute("INSERT INTO file VALUES (?,?,?,?,?)", (fid, path, *db.file_row(path)))
         return fid
 
     def loc(self, location: int) -> tuple[int | None, int | None, int | None]:
@@ -1554,15 +1549,8 @@ def read_args(args: list[str], base: str = "") -> list[str]:
 
 
 def command_files(args: list[str]) -> list[list]:
-    out = []
-    for i, a in enumerate(args):
-        if a == "-f" and i + 1 < len(args):
-            try:
-                st = os.stat(args[i + 1])
-                out.append([args[i + 1], st.st_mtime, st.st_size])
-            except OSError:
-                out.append([args[i + 1], 0, 0])
-    return out
+    """[path, mtime, size, hash] of the -f files of a build (see core.db.command_files)."""
+    return db.command_files(args, ("-f",))
 
 
 USAGE = """usage: vhdl-scope build [--db FILE] --top ENTITY [--arch NAME] [options] FILE.vhd ...

@@ -1,7 +1,8 @@
 """SQLite schema and helpers for the vhdl-scope index.
 
-The tables are those of slang-scope (the query side is shared code in spirit), with VHDL
-words in the kind columns: entity for module, process for always.
+The tables are those of the SystemVerilog index, so that both are read by the same code
+(hdl_scope.core), with VHDL words in the kind columns: entity for module, process for
+always. KIND holds the words the messages use.
 """
 
 from __future__ import annotations
@@ -9,8 +10,21 @@ from __future__ import annotations
 import os
 import sqlite3
 
-SCHEMA_VERSION = "v3"
+from ..core import db as _core
+from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F401
+
+SCHEMA_VERSION = "v4"
 DEFAULT_DB = os.path.join(".vhdl-scope", "index.db")
+KIND = _core.Kind(
+    tool="vhdl-scope", lang="hdl_scope.vhdl", default_db=DEFAULT_DB, env="VHDL_SCOPE_DB",
+    schema_version=SCHEMA_VERSION, build_hint="`vhdl-scope build --top ENTITY FILES...`",
+    frontend="GHDL", frontend_meta="ghdl", frontend_label="GHDL",
+    unit="entity", a_unit="an entity", black_box="unbound component",
+    a_black_box="an unbound component",
+    missing_unit="{name} is a component that no entity of the build is bound to",
+    param="generic", scope_sep=".", has_ifdef=False, nocase=True,
+    checks=("loop", "multidriven", "undriven", "floating", "latch", "noreset", "unread"),
+)
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -18,8 +32,10 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
 -- VHDL names are not case sensitive: the name columns compare that way (COLLATE NOCASE)
 -- and hold the name as its declaration writes it.
 
--- Source files that took part in the build.
-CREATE TABLE file(id INTEGER PRIMARY KEY, path TEXT UNIQUE, mtime REAL, size INTEGER);
+-- Source files that took part in the build. hash is the SHA-1 of the contents, so that a
+-- file whose time changed but whose contents did not (touch, git checkout) is not stale.
+CREATE TABLE file(id INTEGER PRIMARY KEY, path TEXT UNIQUE, mtime REAL, size INTEGER,
+                  hash TEXT);
 
 -- Definitions as written in source: module / interface / program / package.
 CREATE TABLE def(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE, kind TEXT,
@@ -180,110 +196,38 @@ CREATE INDEX include_target ON include(target);
 """
 
 
-class IndexError_(Exception):
-    """A problem with the index that the user can act on."""
-
-
 def create(path: str) -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp"
-    if os.path.exists(tmp):
-        os.remove(tmp)
-    con = sqlite3.connect(tmp)
-    con.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;")
-    con.executescript(SCHEMA)
-    return con
+    return _core.create(path, SCHEMA)
 
 
 def finish(con: sqlite3.Connection, path: str) -> None:
-    con.executescript(INDEXES)
-    con.execute("ANALYZE")
-    con.commit()
-    con.close()
-    os.replace(path + ".tmp", path)
+    _core.finish(con, path, INDEXES)
 
 
 def find_db(path: str | None) -> str:
     """Locate the index: explicit path, $VHDL_SCOPE_DB, or search upwards from cwd."""
-    if path:
-        return path
-    env = os.environ.get("VHDL_SCOPE_DB")
-    if env:
-        return env
-    d = os.getcwd()
-    while True:
-        cand = os.path.join(d, DEFAULT_DB)
-        if os.path.exists(cand):
-            return cand
-        parent = os.path.dirname(d)
-        if parent == d:
-            return DEFAULT_DB
-        d = parent
+    return _core.find_db(KIND, path)
 
 
 def open_ro(path: str | None) -> sqlite3.Connection:
-    path = find_db(path)
-    if not os.path.exists(path):
-        raise IndexError_(f"no index at {path}: run `vhdl-scope build --top ENTITY FILES...` first")
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    ver = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-    if ver is None or ver[0] != SCHEMA_VERSION:
-        raise IndexError_(f"index {path} was built by another version: rebuild it")
-    return con
+    return _core.open_ro(KIND, path)
 
 
-def stale_files(con: sqlite3.Connection, limit: int = 3) -> list[str]:
-    """Source files and command files that changed (or vanished) after the build."""
-    import json
-
-    out = []
-    rows = list(con.execute("SELECT path, mtime, size FROM file"))
-    extra = con.execute("SELECT value FROM meta WHERE key='inputs'").fetchone()
-    if extra and extra[0]:
-        rows += [tuple(r) for r in json.loads(extra[0])]
-    for path, mtime, size in rows:
-        if mtime is None:
-            continue  # not a file at build time either (a buffer the frontend made)
-        try:
-            st = os.stat(path)
-        except OSError:
-            out.append(path)
-        else:
-            if st.st_mtime != mtime or st.st_size != size:
-                out.append(path)
-        if len(out) >= limit:
-            break
-    return out
-
-
-def build_recipe(path: str) -> tuple[list[str], str]:
-    """(build arguments, working directory) an index was built with. Works on
-    an index of any schema version: rebuilding is how one gets a current one."""
-    import shlex
-
-    if not os.path.exists(path):
-        raise IndexError_(f"no index at {path}: run `vhdl-scope build --top ENTITY FILES...` first")
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        meta = dict(con.execute("SELECT key, value FROM meta"))
-    except sqlite3.Error as ex:
-        raise IndexError_(f"{path} is not a vhdl-scope index: {ex}") from ex
-    finally:
-        con.close()
-    if not meta.get("args") or not meta.get("cwd"):
-        raise IndexError_(f"index {path} does not record how it was built: run "
-                          "`vhdl-scope build --top ENTITY FILES...`")
-    return shlex.split(meta["args"]), meta["cwd"]
+stale_files = _core.stale_files
 
 
 def is_stale(path: str) -> bool:
     """Whether an index is older than its sources, or was written by another version."""
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        ver = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-        return ver is None or ver[0] != SCHEMA_VERSION or bool(stale_files(con, 1))
-    except sqlite3.Error:
-        return True
-    finally:
-        con.close()
+    return _core.is_stale(KIND, path)
+
+
+def is_stale_version(path: str) -> bool:
+    """Whether an index was written by another schema version (or is no index)."""
+    return _core.is_stale_version(KIND, path)
+
+
+def build_recipe(path: str) -> tuple[list[str], str]:
+    """(build arguments, working directory) an index was built with. Works on an index of
+    any schema version: rebuilding is how one gets a current one."""
+    args, cwd, _meta = _core.build_meta(KIND, path)
+    return args, cwd

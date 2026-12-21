@@ -70,7 +70,9 @@ vhdl-scope build --top ENTITY [--arch NAME] [--work=LIB] [-gNAME=VALUE] [--std=0
 Files are analysed in the order given (GHDL needs a package before its users). `--work=LIB`
 applies to the files after it; a `-f` list holds the same arguments, one or more per line,
 `#` comments. Other `-`/`--` options go to GHDL. One top per index. `rebuild [--if-stale]`
-runs the same build again; every query takes `--rebuild-if-stale`.
+runs the same build again; every query takes `--rebuild-if-stale`. An index is stale when
+the contents of a source or `-f` file changed: a `touch` or a `git checkout` that leaves
+them as they were does not make it stale.
 
 ## Words
 
@@ -145,8 +147,8 @@ Building an index runs vhdl-scope and libghdl in one process, so that combinatio
 the GPL's terms: whoever passes on something that contains both (a container image, a
 bundle) has to meet the GPL for it, GHDL's source offer included. That is why this
 repository ships neither: the Containerfile builds GHDL from its source on your machine.
-The query side (everything but `ghdl.py` and `index.py`) reads only SQLite and does not
-load GHDL.
+The query side (everything but `ghdl.py` and `index.py`, and `src/hdl_scope/core`) reads
+only SQLite and does not load GHDL.
 
 ## Layout
 
@@ -154,8 +156,9 @@ load GHDL.
 - `src/hdl_scope/vhdl/index.py`: the walk over elaborated instances that writes the index;
   runs in a process of its own, because libghdl holds one design per process and ends the
   process on an internal error
-- `core.py`, `query.py`, `trace.py`, `checks.py`, `explain.py`, `diff.py`, `api.py`, `cli.py`:
-  the query side, taken from slang-scope
+- `cli.py`: the command line. The query side (`core.py`, `query.py`, `trace.py`,
+  `checks.py`, `explain.py`, `diff.py`, `api.py`) is the one SystemVerilog uses, in
+  `src/hdl_scope/core`; `db.py` holds the tables and the words that VHDL's messages use
 - `tests/vhdl/fixtures/soc`, `zoo`, `cfg`: the designs the tests run on
 - `spike/vhdl/`: the first experiments against libghdl, and `sweep.py`, which builds an index
   with every entity of a file list as the top and reports what breaks (used on open-logic)
