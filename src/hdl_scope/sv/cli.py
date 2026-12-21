@@ -383,9 +383,9 @@ def run(argv: list[str]) -> int:
     if argv[0] == "batch":
         return batch(argv[1:])
     if argv[0] == "mcp":
-        from . import mcp
+        from .. import mcp
 
-        return mcp.serve(argv[1:])
+        return mcp.serve(argv[1:], mcp.slang_scope())
     if argv[0] == "completion":
         from . import complete
 
