@@ -136,3 +136,15 @@ def test_latches(design):
     assert "latch: l.q:" in out and "latch: l.half:" in out and "latch: l.v[1]:" in out
     assert "ok" not in out and "l.p.t" not in out
     assert "found: 3 latch" in out or out.count("latch: ") == 3
+
+
+def test_schematics(zoo, soc):
+    # VHDL assignments are not parsed into gates: a register is a DFF of its process's inputs
+    out = zoo("schematic", "zoo_top.meta_b")
+    assert out.startswith("meta_b <= DFF@clk_b(")
+    import json
+    src = json.loads(zoo("cdc", "--wavedrom", "-"))
+    outs = [item[0] for item in src["assign"]]
+    assert "meta_b [sync]" in outs and "raw_b [1-flop]" in outs
+    assert all(item[1][0].startswith("DFF ") for item in src["assign"])
+    assert "DFF@" in soc("schematic", "soc_top.gen_chan[0].u_channel.state_q")

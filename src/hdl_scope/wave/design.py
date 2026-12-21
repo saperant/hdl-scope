@@ -111,6 +111,12 @@ class Joined:
         if tp is None:
             return None
         hit = self.tr._vars("path=?", (tp,))
+        if not hit and tp.endswith("]") and "[" in tp:
+            # a bit select of a signal (wdata[15:12]): the trace has the whole one
+            try:
+                return self.tr.one(tp)
+            except QueryError:
+                return None
         return hit[0] if hit else None
 
     def signal_of(self, name: str):

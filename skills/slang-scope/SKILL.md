@@ -178,6 +178,14 @@ soc_top.u_b.cnt_q  <- soc_top.u_a.data_q  [logic]  clock soc_top.clk_a -> soc_to
   difference. Keep the old index with `cp .slang-scope/index.db /tmp/base.db` before the
   change, or build one from another checkout with `build --db`.
 
+## Diagrams for a person
+
+`schematic SIGNAL --depth 2 --wavedrom fig.svg` draws the gates and flip-flops in front of a
+signal from its source (`--wavedrom -` prints WaveDrom JSON, the text output is the same
+logic on one line); `cdc --unsynced --wavedrom fig.svg` draws both sides of each clock
+domain crossing, coloured by clock. `hdl-scope report bug.md` makes a PDF from a Markdown
+write-up whose `hdl-scope` blocks run these commands (the hdl-scope-report skill).
+
 ## From Python
 
 ```python

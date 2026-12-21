@@ -16,8 +16,10 @@ TOOLS = {
     "wave": ("wave-scope", "simulation trace (VCD, FST, GHW), alone or with a design index"),
 }
 
-USAGE = "usage: hdl-scope {sv,vhdl,wave} ARGS...  (hdl-scope TOOL --help for its commands)\n\n" + \
-    "\n".join(f"  {name:<5} {text}  (same as `{cmd}`)" for name, (cmd, text) in TOOLS.items())
+USAGE = "usage: hdl-scope {sv,vhdl,wave,report} ARGS...  (hdl-scope TOOL --help for its " \
+    "commands)\n\n" + \
+    "\n".join(f"  {name:<5} {text}  (same as `{cmd}`)" for name, (cmd, text) in TOOLS.items()) \
+    + "\n  report Markdown with live WaveDrom diagrams and command output, to PDF or HTML"
 
 
 def run(argv: list[str]) -> int:
@@ -37,6 +39,9 @@ def run(argv: list[str]) -> int:
     if tool == "wave":
         from .wave import cli
         return cli.main(rest)
+    if tool == "report":
+        from . import report
+        return report.main(rest)
     print(f"hdl-scope: unknown tool {tool!r}\n\n{USAGE}", file=sys.stderr)
     return 2
 
