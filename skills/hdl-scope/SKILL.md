@@ -67,7 +67,9 @@ needs GHDL to accept every unit the top needs, and a value for each generic of t
 3. Ask why: `why SIG @N` prints the assignment that drove the value, each `if` / `case`
    level with the values it was decided by, and what it read one cycle earlier. Follow a
    `reads` value with another `why`, or `--depth 2`. `why-not SIG == V @N` gives the
-   condition that kept the value you expected from being assigned.
+   condition that kept the value you expected from being assigned. A memory read shows
+   the word it read (`mem[2]`); `why top.u.mem[2] @N` gives the edge that wrote it. With
+   no assignment taken, follow the open ones (`<?`): a condition was unknown.
 4. Around it: `wave show @8..12 SIG a b c` (a row per cycle), `ports u_fir @1041`,
    `txn u_fir.in` (valid/ready transfers, stalls, protocol breaks), `glitches SIG`.
 5. A rule over the whole run instead of one cycle: `wave check 'req |-> ##[1:4] ack'`.

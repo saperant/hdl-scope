@@ -87,6 +87,15 @@ combinational one from the same cycle; port connections are followed through. `w
 lists the assignments that would give the value first. `--depth N` walks further back through the taken assignment's inputs. `unmatched`
 lists design signals missing from the trace and the reverse.
 
+A memory needs no words in the trace (Icarus dumps no arrays): a read like
+`out_data = mem[rd_ptr_q]` is followed to the word the index names at that cycle
+(`reads @17: mem[2] = 0xb, rd_ptr_q = 0x2`), and `why top.u_fifo.mem[2] @17` finds the
+edge that last wrote that word, with its conditions and what it stored. In a combinational
+block a default that a later assignment overrides (`next = '0;` and then a loop that sets a
+bit) is marked `overridden` when the signal does not have the value it assigns, and a
+condition that reads the block's own output is `unknown` (it reads the value so far in the
+block, which the trace does not show).
+
 ## Cycles and times
 
 The build picks a clock: the clock-like signal with the most rising edges, or `--clock SIG`.

@@ -75,8 +75,10 @@ the old layout re-export the shared ones.
 
 ## Next
 
-A benchmark of generated designs with known bugs in both languages, to measure how fast an
-agent finds the root cause with and without these tools, and to decide what to build next.
+[bench/](bench/README.md) has generated designs with known bugs in both languages and a
+scorer that follows `why` from each failure to the bug: 17 of 18 found now. What it misses
+decides what comes next: `why` from the first cycle where a run differs from a passing
+one, then a release on PyPI with a terminal UX for people.
 
 ## License
 

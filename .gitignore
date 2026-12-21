@@ -8,3 +8,4 @@
 __pycache__/
 neorv32/
 spike/vhdl/designs/
+bench/out/
