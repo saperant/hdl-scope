@@ -87,6 +87,27 @@ combinational one from the same cycle; port connections are followed through. `w
 lists the assignments that would give the value first. `--depth N` walks further back through the taken assignment's inputs. `unmatched`
 lists design signals missing from the trace and the reverse.
 
+With a passing run (`--vs PASS`, a trace or its index), `why` starts where the signal
+first differs from it instead of at the cycle asked, and follows the inputs that differ.
+At each step the two runs agree on everything earlier, so the inputs are compared value
+for value; one that differs is followed to its own first difference. The walk ends at an
+assignment whose inputs are the same in both runs: there the runs part, in its logic or in
+the branch it took (or at an input of the design, a stimulus difference).
+
+```
+$ wave-scope why top.data @17 --vs pass.vcd
+top.data first differs @15: 0xb / 0x7 (passing)
+...
+top.u_fifo.mem[2] first differs @15: 0xb / 0x7 (passing)
+  <- always_ff @14, rtl/fifo.sv:31: mem[wr_ptr_q] <= in_data;
+     same in both @14: wr_ptr_q = 0x2, in_data = 0xb, rst = 0, in_valid = 1
+  every input is the same in both runs: the runs part here, in the logic of rtl/fifo.sv:31 (or the branch it took)
+     rtl/fifo.sv:31 under if (in_valid): true
+```
+
+The passing run can be of other RTL (the commit before a regression): its trace index
+names its own design index, or give it with `--vs-design`.
+
 A memory needs no words in the trace (Icarus dumps no arrays): a read like
 `out_data = mem[rd_ptr_q]` is followed to the word the index names at that cycle
 (`reads @17: mem[2] = 0xb, rd_ptr_q = 0x2`), and `why top.u_fifo.mem[2] @17` finds the

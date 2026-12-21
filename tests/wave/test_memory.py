@@ -13,6 +13,7 @@ BENCH = os.path.join(FIXTURES, "bench")
 
 
 def joined(run, tmp_path, case):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     where = os.path.join(BENCH, case)
     design = str(tmp_path / "design.db")
     slang_scope.Design.build([os.path.join(where, f) for f in sorted(os.listdir(where))
@@ -52,3 +53,21 @@ def test_a_default_that_a_later_assignment_overrides(run, tmp_path):
     assert out[1].endswith("next[(last_q + k) % N] = 1'b1;  [open: a condition is unknown]")
     out = run("why", "--db", db, "u_arb.next", "@1", "--all")[1]
     assert "next = '0;  [overridden: the signal does not have the value it assigns]" in out
+
+
+def test_why_vs_a_passing_run_ends_where_the_runs_part(run, tmp_path):
+    db = joined(run, tmp_path / "fail", "fifo")
+    passing = joined(run, tmp_path / "pass", "fifo-pass")
+    out = run("why", "--db", db, "top.data", "@17", "--vs", passing)[1].splitlines()
+    assert out[0] == "top.data first differs @15: 0xb / 0x7 (passing)"
+    assert "       mem[2] = 0xb / 0x7 (passing) @15" in out
+    assert any(ln.endswith("fifo.sv:31: mem[wr_ptr_q] <= in_data;") for ln in out)
+    assert "     same in both @14: wr_ptr_q = 0x2, in_data = 0xb, rst = 0, in_valid = 1" in out
+    assert out[-1].endswith("fifo.sv:31 under if (in_valid): true")
+    rec = json.loads(run("why", "--db", db, "top.data", "@17", "--vs", passing, "--json")[1])[0]
+    assert rec["first_diff"] == 15
+    assert [s["signal"] for s in rec["chain"]] == ["top.data", "top.u_fifo.out_data",
+                                                   "top.u_fifo.mem[2]"]
+    assert [p["line"] for p in rec["root"]["parted"]] == [31]
+    out = run("why", "--db", db, "top.data", "@3", "--vs", passing)[1]
+    assert "in both runs: no difference up to @3" in out

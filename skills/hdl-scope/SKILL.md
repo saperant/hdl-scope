@@ -73,8 +73,11 @@ needs GHDL to accept every unit the top needs, and a value for each generic of t
 4. Around it: `wave show @8..12 SIG a b c` (a row per cycle), `ports u_fir @1041`,
    `txn u_fir.in` (valid/ready transfers, stalls, protocol breaks), `glitches SIG`.
 5. A rule over the whole run instead of one cycle: `wave check 'req |-> ##[1:4] ack'`.
-6. With a passing run of the same test: `wave diff pass.fst --first` gives the first cycle
-   where they differ and whether a stimulus or the design differs first.
+6. With a passing run (an earlier commit, or the same test before a change): start here.
+   `why SIG @T --vs pass.fst` begins at the first cycle where SIG differs from the passing
+   run, follows the inputs that differ back, and stops at the assignment whose inputs are
+   the same in both runs: the place they part, in one call. `wave diff pass.fst --first`
+   gives the first cycle where any signal differs.
 7. Repeat one step back until a value is wrong for a reason you can see in the RTL. Then
    `export SIG... @A..B --gtkw view.gtkw` hands it to a person, or better, a report with
    the evidence drawn (below).

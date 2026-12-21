@@ -55,6 +55,7 @@ Design (the index of the elaborated RTL):
 Simulation (the trace index, joined with the design's):
 - wave status, value SIG @T, when "COND" --first N, changes SIG, wave show @A..B SIG...
 - why SIG @T (the assignment, the branch taken, the values it read), why-not SIG == VAL @T
+- with a passing run: why SIG @T --vs PASS.vcd (where the two runs first part, in one call)
 - wave diff GOOD.fst --first, wave check "PROPERTY", txn, cover, toggles, xcheck
 Diagrams (WaveDrom; --wavedrom FILE.svg, or - for WaveJSON): export SIG... @A..B, \
 wave diff GOOD.fst SIG..., bits SIG @T --vs GOOD.fst, schematic SIG, cdc; \
