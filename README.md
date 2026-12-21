@@ -19,19 +19,35 @@ is here. Their commands are still installed with the same arguments and output, 
 Python imports still work: `slang_scope`, `vhdl_scope` and `wave_scope` are
 `hdl_scope.sv`, `hdl_scope.vhdl` and `hdl_scope.wave` under the old names.
 
-## Install
+## Use
 
 ```
 uv tool install 'git+https://github.com/saperant/hdl-scope'
-hdl-scope sv build --top top rtl/*.sv
-hdl-scope sv tree
+
+hdl-scope build -f files.f --top soc_top        # the language from the files: .sv / .v or .vhd
+hdl-scope drivers soc_top.u_core.result_q       # what assigns it, across the hierarchy
+hdl-scope fanin soc_top.u_core.result_q --depth 3
+
+hdl-scope build --trace sim/run.fst --index .slang-scope/index.db
+hdl-scope when 'tb.y != tb.exp_y' --first 1     # the first bad cycle
+hdl-scope why soc_top.u_core.result_q @1042     # the assignment, the branch taken, its inputs
+```
+
+A design command reads the nearest index of either language above the current directory
+(or `--db FILE`); `hdl-scope sv|vhdl|wave ...` names one tool. `hdl-scope --help` lists the
+rest.
+
+**For agents:** [skills/hdl-scope/SKILL.md](skills/hdl-scope/SKILL.md) is the guide to give
+an agent (which command answers which question, and the loop for a failing simulation).
+`hdl-scope mcp --cwd DIR` serves every command as MCP tools on stdio:
+
+```
+claude mcp add hdl-scope -- hdl-scope mcp --cwd /path/to/design
 ```
 
 SystemVerilog and traces need nothing more: pyslang and pywellen are wheels. VHDL also needs
 pyGHDL and libghdl from the same GHDL 6.1.0 build, which are not on PyPI; the development
 image in `.devcontainer` has them (see [docs/vhdl.md](docs/vhdl.md#install)).
-
-The usage guides written for agents are in [skills/](skills).
 
 ## Develop
 
@@ -48,7 +64,8 @@ uv run pytest -q          # tests/sv, tests/wave; tests/vhdl too where pyGHDL is
 | `src/hdl_scope/sv` | SystemVerilog: the slang frontend (`index.py`), its tables and words (`db.py`), its command line |
 | `src/hdl_scope/vhdl` | VHDL: the GHDL frontend (`ghdl.py`, `index.py`), its tables and words (`db.py`), its command line |
 | `src/hdl_scope/wave` | the trace index, and its join with either design index |
-| `src/hdl_scope/cli.py` | the `hdl-scope` command |
+| `src/hdl_scope/cli.py` | the `hdl-scope` command: which tool a command line is for |
+| `src/hdl_scope/mcp.py` | the MCP server (`hdl-scope mcp`, `slang-scope mcp`) |
 | `tests/sv`, `tests/vhdl`, `tests/wave` | the tests of each, with their fixtures |
 
 Both design indexes have the same tables (each language's `db.py`), so one copy of the code
@@ -58,9 +75,8 @@ the old layout re-export the shared ones.
 
 ## Next
 
-The command lines are still one per language, with the same commands where both have them.
-One `hdl-scope` command that finds the design's language itself, with one MCP server and
-one skill, is the next step.
+A benchmark of generated designs with known bugs in both languages, to measure how fast an
+agent finds the root cause with and without these tools, and to decide what to build next.
 
 ## License
 

@@ -4,13 +4,13 @@
     hdl-scope build --top top rtl/*.vhd       # ... or vhdl-scope
     hdl-scope build --trace sim/run.fst       # a trace: wave-scope
     hdl-scope drivers top.u_core.result_q     # the design index found here, of either language
-    hdl-scope wave why top.u_core.result_q @1042
+    hdl-scope why top.u_core.result_q @1042   # the trace index, joined with the design
     hdl-scope sv ... / vhdl ... / wave ...    # one tool by name
 
 A design command reads the index named by --db, $SLANG_SCOPE_DB or $VHDL_SCOPE_DB, or the
 nearest .slang-scope/index.db or .vhdl-scope/index.db above the current directory. The
-commands of the trace tool that no design tool has (value, when, txn, ...) go to it as they
-are; the ones both have (status, show, check, diff, why, ...) take `wave` first.
+commands about a trace (value, why, when, txn, ...) go to the trace tool as they are; the
+ones a design tool also has (status, show, check, diff, rebuild) take `wave` first.
 The tools keep their own commands too (slang-scope, vhdl-scope, wave-scope).
 """
 
@@ -27,9 +27,10 @@ TOOLS = {
     "wave": ("wave-scope", "simulation trace (VCD, FST, GHW), alone or with a design index"),
 }
 
-# commands only the trace tool has: they need no `wave` in front
-TRACE_ONLY = {"signals", "changes", "scopes", "ports", "txn", "export", "why-not", "unmatched",
-              "cover", "toggles", "glitches", "xcheck", "when"}
+# commands that are about a trace: they need no `wave` in front. value and why are also
+# slang-scope's older commands on a dump it attaches (`hdl-scope sv value ...`)
+TRACE_ONLY = {"value", "why", "signals", "changes", "scopes", "ports", "txn", "export",
+              "why-not", "unmatched", "cover", "toggles", "glitches", "xcheck", "when"}
 
 SV_EXT = (".sv", ".v", ".svh", ".vh", ".svi", ".svp", ".verilog")
 VHDL_EXT = (".vhd", ".vhdl", ".vho", ".vht")
@@ -40,7 +41,7 @@ usage: hdl-scope COMMAND [ARGS...]          (hdl-scope {{sv,vhdl,wave}} --help f
   build ARGS            index a design; the language comes from its files (.sv, .v / .vhd)
   build --trace FILE    index a simulation trace (VCD, FST, GHW)
   COMMAND ARGS          a query on the design index found here (drivers, fanin, tree, ...)
-  wave COMMAND ARGS     a query on the trace index (value, why, when, diff, ...)
+  value, why, when ...  a query on the trace index (wave COMMAND for status, show, diff)
   mcp [--cwd DIR]       serve all of it as MCP tools on stdin / stdout
 
 {chr(10).join(f"  {name:<5} ARGS...      {text} (same as `{cmd}`)"

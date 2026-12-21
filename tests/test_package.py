@@ -90,3 +90,53 @@ def test_commands_go_to_the_index_found(tmp_path, monkeypatch):
     assert route(["vhdl", "drivers", "x"]) == ("vhdl", ["drivers", "x"])
     assert route(["when", "a == 1"]) == ("wave", ["when", "a == 1"])
     assert route(["wave", "status"]) == ("wave", ["status"])
+    assert route(["why", "top.x", "@3"])[0] == "wave"
+    assert route(["sv", "why", "top.x"])[0] == "sv"
+
+
+def test_the_skill_names_only_commands_that_exist(monkeypatch, tmp_path):
+    """Every command line in skills/hdl-scope goes to a tool that has that command."""
+    import re
+    from pathlib import Path
+
+    from hdl_scope.cli import route, run_tool
+
+    monkeypatch.chdir(tmp_path)  # no index here: design commands go to slang-scope
+    for var in ("SLANG_SCOPE_DB", "VHDL_SCOPE_DB"):
+        monkeypatch.delenv(var, raising=False)
+    text = (Path(__file__).parents[1] / "skills" / "hdl-scope" / "SKILL.md").read_text()
+    lines = re.findall(r"`([a-z][a-z-]*(?: [^`]*)?)`", text)
+    lines += re.findall(r"^hdl-scope (\S.*?)\s*(?:#.*)?$", text, re.M)
+    words_not_commands = {"rg", "data", "ctrl", "var", "param", "process", "reads",
+                          "candidates", "suggestions", "since", "hdl_scope",
+                          "hdl_scope_batch", "if", "case"}
+    seen = set()
+    for line in lines:
+        words = line.removeprefix("hdl-scope").split()
+        if not words:
+            continue
+        if (words[0] in words_not_commands or "..." in words
+                or not re.fullmatch(r"[a-z][a-z-]*", words[0])):
+            continue
+        if words[0] in ("sv", "vhdl", "wave") and len(words) == 1:
+            continue
+        if words[0] in ("sv", "vhdl") and len(words) > 1:
+            words = words[1:]
+        if words[0] == "wave" and len(words) > 1:
+            tool, cmd = "wave", words[1]
+        else:
+            tool, _ = route(words)
+            cmd = words[0]
+        if (tool, cmd) in seen or cmd in ("mcp", "build"):  # build passes --help on
+            continue
+        seen.add((tool, cmd))
+        import contextlib
+        import io
+
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = run_tool(tool, [cmd, "--help"])
+        except SystemExit as e:
+            code = e.code
+        assert code == 0, f"{line!r}: {tool} has no command {cmd}"
+    assert ("wave", "why") in seen and ("sv", "drivers") in seen

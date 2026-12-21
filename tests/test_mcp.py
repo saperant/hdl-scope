@@ -42,7 +42,7 @@ def test_design_and_trace_in_one_session(tmp_path):
         call(3, "build rtl/top.sv rtl/acc.sv --top top"),
         call(4, "drivers top.u_acc.acc_q"),
         call(5, "build --trace verilator.fst --index .slang-scope/index.db"),
-        call(6, "wave why u_acc.acc_q @12"),
+        call(6, "why u_acc.acc_q @12"),
         call(7, "when top.u_acc.state_q == 2 --first 1"),
         call(8, "sv mcp"),
         {"jsonrpc": "2.0", "id": 9, "method": "tools/call",

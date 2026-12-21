@@ -53,8 +53,8 @@ Design (the index of the elaborated RTL):
 - changes: diff --against main (SystemVerilog) or diff OLD.db
 - anything else: sql "SELECT ...", schema
 Simulation (the trace index, joined with the design's):
-- wave status, value SIG @T, when "COND" --first N, changes SIG, wave show SIG... @A..B
-- wave why SIG @T (the assignment, the branch taken, the values it read), why-not SIG VAL @T
+- wave status, value SIG @T, when "COND" --first N, changes SIG, wave show @A..B SIG...
+- why SIG @T (the assignment, the branch taken, the values it read), why-not SIG == VAL @T
 - wave diff GOOD.fst --first, wave check "PROPERTY", txn, cover, toggles, xcheck
 Names: full paths (top.u_core.sig), module.sig, pkg::NAME (VHDL: pkg.NAME, any case), \
 wildcards, bit selects (sig[7:0], s.field). An ambiguous name lists its candidates; a typo \
