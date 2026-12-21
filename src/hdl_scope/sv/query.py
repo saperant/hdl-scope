@@ -1098,7 +1098,7 @@ def check(ix: Index, out: Output, root: str | None, only: list[str] | None,
     found = [f for f in found if not base.accepts(f"{f.category} {f.path}")]
     out.findings = len(found)
     counts: dict[str, int] = {}
-    total = {c: sum(1 for f in found if f.category == c) for c in checks.CATEGORIES}
+    total = {c: sum(1 for f in found if f.category == c) for c in checks.categories(ix)}
     per = 10 if not only and out.limit else 0  # a noisy category must not hide the others
     for f in found:
         counts[f.category] = counts.get(f.category, 0) + 1
@@ -1117,7 +1117,7 @@ def check(ix: Index, out: Output, root: str | None, only: list[str] | None,
         out.row(text, category=f.category, signal=f.path, text=f.text,
                 file=ix.file(f.file_id), line=f.line, instances=f.count, signals=f.more,
                 key=f"{f.category} {f.path}")
-    looked = [c for c in checks.CATEGORIES if not only or c in only]
+    looked = [c for c in checks.categories(ix) if not only or c in only]
     if not found:
         out.note("(nothing found: " + ", ".join(looked) + ")")
     else:

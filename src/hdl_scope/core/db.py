@@ -31,6 +31,9 @@ class Kind:
     a_unit: str          # what the design is made of: a module, an entity
     missing_unit: str    # an instance of nothing the build has, said of {name}
     has_ifdef: bool      # the language has `ifdef regions
+    unit: str            # a_unit without its article
+    nocase: bool         # names compare without case
+    checks: tuple[str, ...]  # what `check` looks for (core.checks.CATEGORIES)
 
 
 def create(path: str, schema: str) -> sqlite3.Connection:
