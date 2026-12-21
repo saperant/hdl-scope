@@ -147,8 +147,8 @@ Building an index runs vhdl-scope and libghdl in one process, so that combinatio
 the GPL's terms: whoever passes on something that contains both (a container image, a
 bundle) has to meet the GPL for it, GHDL's source offer included. That is why this
 repository ships neither: the Containerfile builds GHDL from its source on your machine.
-The query side (everything but `ghdl.py` and `index.py`) reads only SQLite and does not
-load GHDL.
+The query side (everything but `ghdl.py` and `index.py`, and `src/hdl_scope/core`) reads
+only SQLite and does not load GHDL.
 
 ## Layout
 
@@ -156,8 +156,9 @@ load GHDL.
 - `src/hdl_scope/vhdl/index.py`: the walk over elaborated instances that writes the index;
   runs in a process of its own, because libghdl holds one design per process and ends the
   process on an internal error
-- `core.py`, `query.py`, `trace.py`, `checks.py`, `explain.py`, `diff.py`, `api.py`, `cli.py`:
-  the query side, taken from slang-scope
+- `cli.py`: the command line. The query side (`core.py`, `query.py`, `trace.py`,
+  `checks.py`, `explain.py`, `diff.py`, `api.py`) is the one SystemVerilog uses, in
+  `src/hdl_scope/core`; `db.py` holds the tables and the words that VHDL's messages use
 - `tests/vhdl/fixtures/soc`, `zoo`, `cfg`: the designs the tests run on
 - `spike/vhdl/`: the first experiments against libghdl, and `sweep.py`, which builds an index
   with every entity of a file list as the top and reports what breaks (used on open-logic)

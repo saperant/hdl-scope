@@ -1,7 +1,8 @@
 """SQLite schema and helpers for the vhdl-scope index.
 
-The tables are those of slang-scope (the query side is shared code in spirit), with VHDL
-words in the kind columns: entity for module, process for always.
+The tables are those of the SystemVerilog index, so that both are read by the same code
+(hdl_scope.core), with VHDL words in the kind columns: entity for module, process for
+always. KIND holds the words the messages use.
 """
 
 from __future__ import annotations
