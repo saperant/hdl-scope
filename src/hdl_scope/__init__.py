@@ -4,4 +4,4 @@ hdl_scope.sv indexes elaborated SystemVerilog (slang), hdl_scope.vhdl elaborated
 and hdl_scope.wave a simulation trace joined with either index.
 """
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

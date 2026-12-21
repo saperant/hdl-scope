@@ -406,7 +406,8 @@ def main(argv: list[str] | None = None) -> int:
     elif getattr(args, "json", False):
         print(json.dumps(res.records, indent=1))
     else:
-        for line in res.lines:
+        from ..color import lines
+        for line in lines(res.lines):
             print(line)
     return code
 

@@ -1,0 +1,53 @@
+name: release
+
+# Publishes to PyPI when a tag vX.Y.Z is pushed. It uses trusted publishing, so no token is
+# stored here. Before the first release, add this repository as a trusted publisher of
+# hdl-scope on pypi.org (workflow release.yml, environment pypi).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: the tag is the package's version
+        run: |
+          v=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, version $v"; exit 1; }
+      - run: uv sync --locked --all-extras
+      - run: uv run ruff check
+      - run: uv run pytest -q
+      - run: uv build
+      - name: the wheel installs and runs on its own
+        run: |
+          uv venv /tmp/try
+          uv pip install --python /tmp/try dist/*.whl
+          /tmp/try/bin/hdl-scope --version
+          /tmp/try/bin/hdl-scope skill | head -3
+          /tmp/try/bin/hdl-scope doctor || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
