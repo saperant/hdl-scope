@@ -45,6 +45,9 @@ usage: hdl-scope COMMAND [ARGS...]          (hdl-scope {{sv,vhdl,wave}} --help f
   value, why, when ...  a query on the trace index (wave COMMAND for status, show, diff)
   mcp [--cwd DIR]       serve all of it as MCP tools on stdin / stdout
   report FILE.md        a bug report with live WaveDrom diagrams, to PDF or HTML
+  doctor                what this install can do (SystemVerilog, VHDL, traces, PDF), and
+                        the indexes found here
+  skill [--install]     the guide for AI agents (SKILL.md): print it, or install it
 
 {chr(10).join(f"  {name:<5} ARGS...      {text} (same as `{cmd}`)"
               for name, (cmd, text) in TOOLS.items())}
@@ -174,6 +177,9 @@ def run(argv: list[str]) -> int:
     if argv[0] == "report":
         from . import report
         return report.main(argv[1:])
+    if argv[0] in ("doctor", "skill"):
+        from . import doctor
+        return getattr(doctor, argv[0])(argv[1:])
     if argv[0] == "mcp":
         from . import mcp
         return mcp.serve(argv[1:])

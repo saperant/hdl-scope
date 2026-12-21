@@ -31,15 +31,24 @@ hdl-scope fanin soc_top.u_core.result_q --depth 3
 hdl-scope build --trace sim/run.fst --index .slang-scope/index.db
 hdl-scope when 'tb.y != tb.exp_y' --first 1     # the first bad cycle
 hdl-scope why soc_top.u_core.result_q @1042     # the assignment, the branch taken, its inputs
+hdl-scope why tb.dut.y @1042 --vs pass.fst      # with a passing run: where the two runs part
+
+hdl-scope doctor                                # what this install can do, what is missing
 ```
 
 A design command reads the nearest index of either language above the current directory
 (or `--db FILE`); `hdl-scope sv|vhdl|wave ...` names one tool. `hdl-scope --help` lists the
 rest.
 
+At a terminal the answers are in color (the assignment taken, true and false conditions,
+file:line); `NO_COLOR=1` or `HDL_SCOPE_COLOR=never` turns that off, and pipes and `--json`
+never have it.
+
 **For agents:** [skills/hdl-scope/SKILL.md](skills/hdl-scope/SKILL.md) is the guide to give
-an agent (which command answers which question, and the loop for a failing simulation).
-`hdl-scope mcp --cwd DIR` serves every command as MCP tools on stdio:
+an agent (which command answers which question, and the loop for a failing simulation). It
+ships with the package: `hdl-scope skill` prints it, and `hdl-scope skill --install` writes
+it to `~/.claude/skills/hdl-scope/`. `hdl-scope mcp --cwd DIR` serves every command as MCP
+tools on stdio:
 
 ```
 claude mcp add hdl-scope -- hdl-scope mcp --cwd /path/to/design
