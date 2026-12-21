@@ -1,0 +1,10 @@
+# The hdl-scope workspace: slang-scope (SystemVerilog), vhdl-scope (VHDL) and wave-scope
+# (simulation traces), each still its own package, locked together in one uv.lock.
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "networkx>=3", "pywellen>=0.25"]
+
+[tool.ruff]
+line-length = 100
