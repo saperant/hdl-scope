@@ -27,6 +27,7 @@ class Kind:
     env: str             # the variable that names the index: SLANG_SCOPE_DB
     schema_version: str  # meta's schema value; an index with another is rebuilt
     build_hint: str      # how to build one, as a message says it: `slang-scope build ...`
+    black_box: str       # an instance of nothing the build has: unknown module
 
 
 def create(path: str, schema: str) -> sqlite3.Connection:

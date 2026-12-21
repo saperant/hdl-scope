@@ -824,7 +824,7 @@ class Indexer:
             value = self.text(rhs)
             if value is not None:
                 value = squash(value, 60)
-        self.rows["flow"].append((fid, proc_id, B.id, f, line, ctx, kind, value))
+        self.rows["flow"].append((fid, proc_id, B.id, f, line, ctx, kind, value, None))
         self.emit("access", fid, "w", B, targets)
         self.emit("access", fid, "r", B, reads)
         if ctrl:
@@ -1791,7 +1791,7 @@ class Indexer:
 
     def flush(self) -> None:
         marks = {
-            "sym": 13, "child": 9, "child_ifconn": 5, "proc": 8, "flow": 8, "access": 8,
+            "sym": 13, "child": 9, "child_ifconn": 5, "proc": 8, "flow": 9, "access": 8,
             "conn": 8, "conn_sym": 8, "ref": 5, "ctx": 7, "ctrl": 7, "field": 5, "type": 6,
             "gen": 9,
         }

@@ -8,10 +8,10 @@ import sqlite3
 from ..core import db as _core
 from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F401
 
-SCHEMA_VERSION = "6"
+SCHEMA_VERSION = "7"
 DEFAULT_DB = os.path.join(".slang-scope", "index.db")
 KIND = _core.Kind("slang-scope", DEFAULT_DB, "SLANG_SCOPE_DB", SCHEMA_VERSION,
-                  "`slang-scope build <slang args>`")
+                  "`slang-scope build <slang args>`", "unknown module")
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -77,9 +77,12 @@ CREATE TABLE proc(id INTEGER PRIMARY KEY, body_id INTEGER, kind TEXT, seq INTEGE
 -- One flow per assignment (or per connection of a gate primitive, or per assertion: a flow
 -- of kind assert / assume / cover reads signals and writes none). ctx_id is the innermost
 -- enclosing condition (if / case / loop), NULL when unconditional. value is the right-hand
--- side as written when it reads no signal (a literal, an enum value, a parameter).
+-- side as written when it reads no signal (a literal, an enum value, a parameter). copy is 1
+-- when the assignment moves one object or part of one as it is: bit n of what is written is
+-- bit n of what is read, counted from the low end of each access (the VHDL index sets it; it
+-- is NULL here, so every bit written depends on every bit read).
 CREATE TABLE flow(id INTEGER PRIMARY KEY, proc_id INTEGER, body_id INTEGER, file_id INTEGER,
-                  line INTEGER, ctx_id INTEGER, kind TEXT, value TEXT);
+                  line INTEGER, ctx_id INTEGER, kind TEXT, value TEXT, copy INTEGER);
 
 -- What a flow touches. role: w (written), r (data read), c (control read: an index
 -- expression of the target), k (clock / event of the process).
