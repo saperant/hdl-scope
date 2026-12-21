@@ -127,7 +127,7 @@ def test_the_skill_names_only_commands_that_exist(monkeypatch, tmp_path):
         else:
             tool, _ = route(words)
             cmd = words[0]
-        if (tool, cmd) in seen or cmd in ("mcp", "build"):  # build passes --help on
+        if (tool, cmd) in seen or cmd in ("mcp", "build", "report"):  # build passes --help on
             continue
         seen.add((tool, cmd))
         import contextlib

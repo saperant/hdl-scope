@@ -56,6 +56,9 @@ Simulation (the trace index, joined with the design's):
 - wave status, value SIG @T, when "COND" --first N, changes SIG, wave show @A..B SIG...
 - why SIG @T (the assignment, the branch taken, the values it read), why-not SIG == VAL @T
 - wave diff GOOD.fst --first, wave check "PROPERTY", txn, cover, toggles, xcheck
+Diagrams (WaveDrom; --wavedrom FILE.svg, or - for WaveJSON): export SIG... @A..B, \
+wave diff GOOD.fst SIG..., bits SIG @T --vs GOOD.fst, schematic SIG, cdc; \
+report BUG.md makes a PDF from Markdown whose hdl-scope blocks run these commands.
 Names: full paths (top.u_core.sig), module.sig, pkg::NAME (VHDL: pkg.NAME, any case), \
 wildcards, bit selects (sig[7:0], s.field). An ambiguous name lists its candidates; a typo \
 gets close names. Options: --limit N (default 60, 0 = all), --json for records."""

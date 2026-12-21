@@ -123,12 +123,32 @@ def parser() -> argparse.ArgumentParser:
         (("names",), dict(nargs="*", metavar="name",
                           help="only these signals (default: every one in both)")),
         (("--first",), dict(action="store_true",
-                            help="only the signals that differ at the first cycle")))
+                            help="only the signals that differ at the first cycle")),
+        (("--wavedrom",), dict(metavar="FILE", help="draw the signals named in both runs "
+                                                    "around the first difference: WaveDrom "
+                                                    "FILE.json, FILE.svg, or - (print JSON)")),
+        (("--window",), dict(metavar="@A..B", help="the cycles to draw (default: 4 before "
+                                                    "the first difference to 8 after)")))
     add("export", "signals to a CSV (a row per cycle), a smaller VCD, or a GTKWave save file",
         (("args",), dict(nargs="+", metavar="name", help="signals, and a range @A..B")),
         (("--csv",), dict(metavar="FILE")), (("--vcd",), dict(metavar="FILE")),
         (("--gtkw",), dict(metavar="FILE")),
-        (("--marker",), dict(metavar="@T", help="the GTKWave marker's place")))
+        (("--wavedrom",), dict(metavar="FILE", help="a WaveDrom timing diagram, a column per "
+                                                    "cycle: FILE.json (WaveJSON), FILE.svg, "
+                                                    "or - (print the JSON)")),
+        (("--title",), dict(help="the diagram's title (--wavedrom)")),
+        (("--marker",), dict(metavar="@T", help="the GTKWave marker's place; with "
+                                                "--wavedrom, a line at that cycle")))
+    add("bits", "a register's bit fields at a cycle, in this run or against another run "
+        "(--vs): which fields differ; --wavedrom draws the map",
+        (("name",), {}), (("at",), dict(help="@CYCLE or @TIME")),
+        (("--vs",), dict(metavar="OTHER", help="the other run's trace or index")),
+        (("--fields",), dict(metavar="SPEC", help="the fields, NAME:HI:LO or NAME:BIT, comma "
+                                                  "separated (default: the members of a "
+                                                  "packed struct in the design index)")),
+        (("--wavedrom",), dict(metavar="FILE", help="a WaveDrom register diagram: "
+                                                    "FILE.json, FILE.svg, or - (print JSON)")),
+        (("--design",), dict(metavar="DB", help="the design index for struct fields")))
     design = (("--design",), dict(metavar="DB", help="slang-scope's index (default: the one "
                                                      "given to build, or the nearest "
                                                      ".slang-scope/index.db)"))
@@ -224,6 +244,17 @@ def _run(args) -> query.Result:
         there = os.path.basename(other.meta["trace"])
         if here == there:
             here, there = "this", "other"
+        if args.wavedrom:
+            from . import wavedrom
+            r = diff(tr, other, args.names, args.first, args.radix, args.limit, (here, there))
+            names = args.names or [x["signal"] for x in r.records
+                                   if x["cycle"] == r.records[0]["cycle"]][:8]
+            if not names:
+                raise QueryError("the runs do not differ: name the signals to draw")
+            src, _ = wavedrom.diff_timing(tr, other, names, args.radix, (here, there),
+                                          args.window)
+            wavedrom.write(src, args.wavedrom, r)
+            return r
         return diff(tr, other, args.names, args.first, args.radix, args.limit, (here, there))
     if args.cmd == "export":
         from .export import export
@@ -231,8 +262,34 @@ def _run(args) -> query.Result:
         names = [a for a in args.args if not a.startswith("@")]
         if len(rng) > 1:
             raise QueryError("export takes one range @A..B")
+        if args.wavedrom:
+            from . import wavedrom
+            r = export(tr, names, rng[0] if rng else None, args.csv, args.vcd, args.gtkw,
+                       args.marker) if (args.csv or args.vcd or args.gtkw) else query.Result()
+            src = wavedrom.timing(tr, names, rng[0] if rng else None, args.radix,
+                                  args.marker, args.title)
+            wavedrom.write(src, args.wavedrom, r)
+            return r
         return export(tr, names, rng[0] if rng else None, args.csv, args.vcd, args.gtkw,
                       args.marker)
+    if args.cmd == "bits":
+        from . import wavedrom
+        name, at = args.name, args.at
+        if name.startswith("@"):
+            name, at = at, name
+        other = None
+        labels = ("this", "other")
+        if args.vs:
+            from .diff import open_other
+            other = open_other(tr, args.vs, db.find_db(args.db))
+            here = os.path.basename(tr.meta["trace"])
+            there = os.path.basename(other.meta["trace"])
+            labels = (here, there) if here != there else labels
+        r, src = wavedrom.bits(tr, name, at, other, labels, args.fields, args.design,
+                               args.radix)
+        if args.wavedrom:
+            wavedrom.write(src, args.wavedrom, r)
+        return r
     if args.cmd in ("why", "why-not", "unmatched"):
         from . import design as dz
         if args.cmd == "unmatched":

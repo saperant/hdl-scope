@@ -120,7 +120,8 @@ class Joined:
             hit = self.tr._vars("path=?", (f"{m[1]}.[{m[2]}]",))
             if hit:
                 return hit[0]
-        if tp.endswith("]"):  # a part of a signal (tick_q[2:0]): the trace's own select
+        if tp.endswith("]") and "[" in tp:
+            # a part of a signal (tick_q[2:0]): the trace's own select of the whole one
             try:
                 return self.tr.one(tp)
             except QueryError:

@@ -76,7 +76,8 @@ agents: which command answers which question, and how to read the output.
 | `path A B` | shortest path, data and control steps told apart (`--data-only`, `--avoid SIGNAL`) |
 | `asserts [INSTANCE]` | assertions, assumptions and covers, with the signals they read |
 | `regs [INSTANCE]` | flops and latches with clock and asynchronous reset (`--roots`: where those are generated; `--no-binds`: without monitors) |
-| `cdc [INSTANCE]` | registers fed from another clock domain, each tagged sync / 1-flop / logic (`--unsynced`; `--resets`: reset domains; `--baseline`, `--fail` as for `check`) |
+| `cdc [INSTANCE]` | registers fed from another clock domain, each tagged sync / 1-flop / logic (`--unsynced`; `--resets`: reset domains; `--baseline`, `--fail` as for `check`; `--wavedrom FILE`: both sides of each crossing drawn as a logic diagram) |
+| `schematic SIGNAL` | the gates and flip-flops that drive a signal, from the source's expressions: `&`, `\|`, `^`, `~`, `?:`, comparisons, a DFF per clock with its enable (`--depth N`; `--wavedrom FILE`: a WaveDrom logic diagram, `.json`, `.svg` or `-`) |
 | `check [INSTANCE]` | combinational loops, variables with several drivers, undriven and unread signals, floating inputs, flops without a reset value (`--only CATEGORY`; `--write-baseline FILE` / `--baseline FILE` to accept known findings, `--fail`: exit status 3 when anything is left, for CI) |
 | `fsm [INSTANCE]` | state machines: states, reset state, transitions with their conditions (`--format dot` / `mermaid`: state diagrams; `--cover`: the states and transitions a simulation went through) |
 | `at FILE:LINE` | what a source line is in the elaborated design: module and instance count, process, signals written and read, the conditions around it, declarations, instantiations (`show FILE:LINE` too) |
@@ -118,6 +119,9 @@ trace through one field of a struct port does not pick up the other fields.
 - A typo gets close names: `show soc_top.u_brige` answers `did you mean: soc_top.u_bridge`.
 - `tree` and `fsm` draw: `fsm channel --format mermaid` gives a state diagram to paste into
   a review, `--format dot` one for Graphviz.
+- `schematic SIGNAL --wavedrom FILE` and `cdc --wavedrom FILE` draw logic as WaveDrom
+  (https://wavedrom.com) `assign` diagrams: WaveJSON for `.json` or `-`, a picture for
+  `.svg`. `hdl-scope report` puts them in a PDF; see [report.md](report.md).
 - `eval "$(slang-scope completion bash)"` (or `zsh`) completes commands, options, instance
   paths one level at a time, signals of an instance and the files of the build.
 - The index is stale when the contents of a source or command file changed: a `touch` or a

@@ -9,10 +9,12 @@ license-files = ["LICENSE"]
 authors = [{ name = "Saku Rantamäki" }]
 # VHDL also needs pyGHDL and libghdl of the same GHDL build, which are not on PyPI: see
 # docs/vhdl.md. Everything else installs from here.
-dependencies = ["pyslang>=12.2", "pywellen>=0.25"]
+dependencies = ["pyslang>=12.2", "pywellen>=0.25", "markdown>=3.5"]
 
 [project.optional-dependencies]
 graph = ["networkx>=3"]
+# PDF reports (`hdl-scope report`) without a Chrome: WeasyPrint needs Pango from the system
+pdf = ["weasyprint>=62"]
 
 [project.scripts]
 hdl-scope = "hdl_scope.cli:main"

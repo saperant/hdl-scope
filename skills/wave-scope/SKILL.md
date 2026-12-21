@@ -121,3 +121,14 @@ exercised what it claims to.
 `export SIG... @A..B --gtkw view.gtkw --marker @T` writes a GTKWave save file with the
 signals you found and a marker at the cycle; `--vcd small.vcd` a VCD of only those
 signals and that range, for a bug report; `--csv` a table.
+
+## Diagrams and reports
+
+`export SIG... @A..B --marker @T --wavedrom fig.svg` draws a timing diagram of the cycles
+you found (`--wavedrom -` prints WaveDrom JSON); `diff pass.vcd SIG... --wavedrom fig.svg`
+draws both runs lane under lane with the differences red; `bits SIG @T --vs pass.vcd`
+says which fields of a register differ between the runs (fields from a packed struct in the
+design index, or `--fields mode:3:1,en:0`), `--wavedrom` draws the register map. To hand a
+root cause to a person, write it up as Markdown with these commands in `hdl-scope` blocks
+and run `hdl-scope report bug.md`: a PDF with the diagrams made from the trace (the
+hdl-scope-report skill says how).
