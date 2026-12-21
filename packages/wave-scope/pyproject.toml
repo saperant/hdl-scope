@@ -1,0 +1,45 @@
+[project]
+name = "wave-scope"
+version = "0.1.0"
+description = "Cscope-style questions about simulation traces, for AI agents"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Saku Rantamäki" }]
+dependencies = ["pywellen>=0.25"]
+
+[project.optional-dependencies]
+# why, why-not, unmatched: the elaborated design from slang-scope's index
+design = ["slang-scope>=0.4"]
+# the same with vhdl-scope's index of a VHDL design (its query side needs no GHDL)
+vhdl = ["vhdl-scope>=0.2"]
+
+[project.scripts]
+wave-scope = "wave_scope.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "slang-scope>=0.4", "vhdl-scope>=0.2"]
+
+[tool.uv.sources]
+slang-scope = { git = "https://github.com/saperant/slang-scope" }
+vhdl-scope = { git = "https://github.com/saperant/vhdl-scope" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wave_scope"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

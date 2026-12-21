@@ -1,0 +1,117 @@
+$date
+	Thu Dec 17 12:20:54 2026
+$end
+$version
+	Icarus Verilog
+$end
+$timescale
+	1ps
+$end
+$scope module tb $end
+$var reg 1 ! clk $end
+$scope module dut $end
+$var wire 1 ! clk $end
+$scope begin gen[0] $end
+$var parameter 2 " g $end
+$var reg 4 # p [3:0] $end
+$upscope $end
+$scope begin gen[1] $end
+$var parameter 2 $ g $end
+$var reg 4 % p [3:0] $end
+$upscope $end
+$scope begin $ivl_for_loop0 $end
+$var integer 32 & i [31:0] $end
+$upscope $end
+$upscope $end
+$scope begin $ivl_for_loop1 $end
+$var integer 32 ' i [31:0] $end
+$upscope $end
+$upscope $end
+$scope module tb $end
+$scope module dut $end
+$var reg 8 ( \mem[0] [7:0] $end
+$upscope $end
+$upscope $end
+$scope module tb $end
+$scope module dut $end
+$var reg 8 ) \mem[1] [7:0] $end
+$upscope $end
+$upscope $end
+$scope module tb $end
+$scope module dut $end
+$var reg 8 * \mem[2] [7:0] $end
+$upscope $end
+$upscope $end
+$scope module tb $end
+$scope module dut $end
+$var reg 8 + \mem[3] [7:0] $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+b1 $
+b0 "
+$end
+#0
+$dumpvars
+b1001 +
+b110 *
+b11 )
+b0 (
+b100 '
+b100 &
+bx %
+bx #
+0!
+$end
+#5000
+b100 )
+1!
+#10000
+0!
+#15000
+b101 )
+1!
+#20000
+0!
+#25000
+b110 )
+1!
+#30000
+0!
+#35000
+b111 )
+1!
+#40000
+0!
+#45000
+b1000 )
+1!
+#50000
+0!
+#55000
+b1001 )
+1!
+#60000
+0!
+#65000
+b1010 )
+1!
+#70000
+0!
+#75000
+b1011 )
+1!
+#80000
+0!
+#85000
+b1100 )
+1!
+#90000
+0!
+#95000
+b1101 )
+1!
+#100000
+0!
