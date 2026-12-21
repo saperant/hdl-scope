@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from .query import Result
 from .trace import Point, QueryError, Trace, Var
 from .values import Value, fmt
 
 TRANSPARENT = ("port", "blackbox")
+_ELEMENT = re.compile(r"^(.*?)\.?\[(\d+)\]$")  # a memory word: top.u.mem[2], tb.u.mem.[2]
 
 
 def _is_vhdl(path: str | None) -> bool:
@@ -103,7 +105,7 @@ class Joined:
     def to_design(self, tpath: str) -> str | None:
         for top, sc in self.maps:
             if tpath.startswith(sc + "."):
-                return top + tpath[len(sc):]
+                return re.sub(r"\.\[(\d+)\]", r"[\1]", top + tpath[len(sc):])
         return None
 
     def trace_var(self, dpath: str) -> Var | None:
@@ -111,13 +113,20 @@ class Joined:
         if tp is None:
             return None
         hit = self.tr._vars("path=?", (tp,))
-        if not hit and tp.endswith("]") and "[" in tp:
-            # a bit select of a signal (wdata[15:12]): the trace has the whole one
+        if hit:
+            return hit[0]
+        m = _ELEMENT.match(tp)
+        if m:  # a word of a memory: GHW names it mem.[2]
+            hit = self.tr._vars("path=?", (f"{m[1]}.[{m[2]}]",))
+            if hit:
+                return hit[0]
+        if tp.endswith("]") and "[" in tp:
+            # a part of a signal (tick_q[2:0]): the trace's own select of the whole one
             try:
                 return self.tr.one(tp)
             except QueryError:
                 return None
-        return hit[0] if hit else None
+        return None
 
     def signal_of(self, name: str):
         """The design signal for a trace name (or a design path), and the trace's Var."""
@@ -154,9 +163,96 @@ class Joined:
         if key not in self._val_cache:
             v = self.trace_var(dpath)
             # cycle -1: before the first edge, what the first edge samples (a reset at @0)
-            self._val_cache[key] = None if v is None or cycle < -1 else \
-                self.tr.at(v, Point(cycle=cycle))
+            if v is None and cycle >= -1 and _ELEMENT.match(dpath):
+                w = self.last_write(dpath, cycle)
+                self._val_cache[key] = w[2] if w else None
+            else:
+                self._val_cache[key] = None if v is None or cycle < -1 else \
+                    self.tr.at(v, Point(cycle=cycle))
         return self._val_cache[key]
+
+    # ---- memories ----------------------------------------------------------------------
+    # A trace often has no memory words (Icarus dumps no arrays); a read of mem[rd_ptr] is
+    # then followed to the word the index names, and the word to the edge that wrote it.
+
+    def element(self, dpath: str):
+        """(the memory's design signal, word index) of a path like top.u.mem[2]; None when
+        the path is no word of a memory in the design."""
+        m = _ELEMENT.match(dpath)
+        if not m:
+            return None
+        try:
+            base = self.d.signal(m[1])
+        except Exception:
+            return None
+        return base, int(m[2])
+
+    def index_read(self, sig, text: str, cycle: int):
+        """For a read of a whole memory in an assignment (out = mem[rd_ptr]): the word read
+        at a cycle and the index signal, (word path, index path or None); None when the
+        text indexes it by no plain name or number, or the index has no value."""
+        if self.trace_var(sig.path) is not None:
+            return None
+        name = sig.path.rpartition(".")[2]
+        m = re.search(rf"\b{re.escape(name)}\s*[\[(]\s*([A-Za-z_]\w*|\d+)\s*[\])]", text,
+                      re.I if self.vhdl else 0)
+        if not m:
+            return None
+        k, ipath = self._index_value(sig, m[1], cycle)
+        return None if k is None else (f"{sig.path}[{k}]", ipath)
+
+    def _index_value(self, sig, idx: str, cycle: int):
+        if idx.isdigit():
+            return int(idx), None
+        ipath = f"{sig.path.rpartition('.')[0]}.{idx}"
+        val = self.value(ipath, cycle)
+        return (val if isinstance(val, int) else None), ipath
+
+    def last_write(self, dpath: str, n: int, back: int = 20000):
+        """The edge that wrote the memory word a path names, as seen at cycle n:
+        (driver, cycle of the edge, value written or None, index path); None when no write
+        is found in the cycles before."""
+        el = self.element(dpath)
+        if el is None:
+            return None
+        base, k = el
+        name = base.path.rpartition(".")[2]
+        flags = re.I if self.vhdl else 0
+        writes = []
+        for st in base.drivers():
+            if st.kind in TRANSPARENT or not st.registered:
+                continue
+            m = re.search(rf"\b{re.escape(name)}\s*[\[(]\s*([A-Za-z_]\w*|\d+)\s*[\])]\s*<?=",
+                          st.text, flags)
+            rhs = re.search(r"<?=\s*([A-Za-z_]\w*)\s*;?\s*$", st.text)
+            if m:  # a write of one word (a write of the whole memory is not followed)
+                writes.append((st, m[1], rhs[1] if rhs else None))
+        if not writes:
+            return None
+        v = self.trace_var(dpath)
+        start = n - 1
+        if v is not None:  # the trace has the word: the edge before it changed
+            s = _since(self.tr, v, n)
+            start = (s if s is not None and s <= n else n) - 1
+        for c in range(start, max(-2, start - back), -1):
+            for st, idx, rhs in writes:
+                ipath = None
+                if idx is not None:
+                    kk, ipath = self._index_value(base, idx, c)
+                    if kk != k:
+                        continue
+                inst = st.instance._i if st.instance is not None else None
+                ok, _ = self.conditions(st._e.flow_id, inst, c) if inst is not None else \
+                    (None, [])
+                if ok:
+                    val = None
+                    if rhs is not None:
+                        here = base.path.rpartition(".")[0]
+                        val = self.value(f"{here}.{rhs}", c)
+                    return st, c, val, ipath
+            if v is not None:
+                break
+        return None
 
     def ref_value(self, inst, cycle: int, seen: dict | None = None):
         """The function exprtree's evaluator calls for a signal ref, at a cycle; each
@@ -371,6 +467,15 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
             s = _since(tr, v, n) if v is not None and why_not is None else None
             at = (s if s is not None and s <= n else n) - 1
         ok, levels = j.conditions(st._e.flow_id, inst, at) if inst is not None else (None, [])
+        if not st.registered and levels:
+            # a combinational block that reads what it assigns (if (next == '0) next = ...)
+            # reads the value so far in the block, not the one the trace shows at its end
+            fixed = [(t, None if sig.path in rd and h is not None else h, rd)
+                     for t, h, rd in levels]
+            if fixed != levels:
+                levels = fixed
+                held = [h for _, h, _ in levels]
+                ok = False if False in held else None if None in held else True
         rows.append((ok, st, at, levels))
 
     def assigns(st) -> str | None:
@@ -379,6 +484,18 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
         row = j.d.ix.one("SELECT value FROM flow WHERE id=?", (st._e.flow_id,))
         return row[0] if row and row[0] else None
 
+    # a combinational assignment of a constant that differs from the value the signal has
+    # is not the last one in its block (next = '0, then next[k] = 1'b1 in a loop)
+    overridden = set()
+    if why_not is None and v is not None:
+        now = tr.at(v, Point(cycle=n))
+        name = re.escape(sig.path.rpartition(".")[2])
+        for i, (ok, st, at, levels) in enumerate(rows):
+            c = _const(assigns(st)) if ok and not st.registered else None
+            if c is not None and isinstance(now, int) and now != c and \
+                    re.match(rf"\s*(assign\s+)?{name}\s*<?=", st.text, re.I if j.vhdl else 0):
+                rows[i] = (False, st, at, levels)
+                overridden.add(id(st))
     hidden = 0
     if why_not is not None:
         rows.sort(key=lambda r: (assigns(r[1]) != why_not, {True: 0, None: 1, False: 2}[r[0]]))
@@ -408,6 +525,8 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
             continue
         mark = {True: "<-", None: "<?", False: "--"}[ok]
         state = {True: "taken", None: "open: a condition is unknown", False: "not taken"}[ok]
+        if id(st) in overridden:
+            state = "overridden: the signal does not have the value it assigns"
         clock = f" {st.clock}" if st.clock else ""
         val_note = ""
         if why_not is not None and assigns(st):
@@ -424,25 +543,124 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
             out.append(f"{indent}     {text}: {h}" + (f"  ({ops})" if ops else ""))
         if ok is False:
             continue
-        data = []
-        for s in st.data:
-            val = j.value(s.path, at)
-            data.append(f"{short(s.path)} = {j.fmt_val(s.path, val, radix)}")
+        reads = _reads(j, st, at, sig.path)
+        data = [f"{short(p)} = {j.fmt_val(p, j.value(p, at), radix)}" for p in reads]
         if data:
             out.append(f"{indent}     reads {_at(at)}: " + ", ".join(data))
-        rec["reads"] = {s.path: j.value(s.path, at) for s in st.data}
+        rec["reads"] = {p: j.value(p, at) for p in reads}
         if depth > 1 and ok:
-            for s in st.data:
-                if s.path in seen or s.path == sig.path:
+            for p, s in reads.items():
+                if p in seen or p == sig.path:
                     continue
-                seen.add(s.path)
-                val = j.value(s.path, at)
-                out.append(f"{indent}     {s.path} = {j.fmt_val(s.path, val, radix)} {_at(at)}")
-                _driver_lines(j, s, at, radix, indent + "       ", depth - 1, seen, out,
-                              records, show_all=show_all)
+                seen.add(p)
+                val = j.value(p, at)
+                out.append(f"{indent}     {p} = {j.fmt_val(p, val, radix)} {_at(at)}")
+                if s is None:
+                    _word_lines(j, p, at, radix, indent + "       ", depth - 1, seen, out,
+                                records, show_all)
+                else:
+                    _driver_lines(j, s, at, radix, indent + "       ", depth - 1, seen, out,
+                                  records, show_all=show_all)
     if why_not is None and hidden:
         out.append(f"{indent}({hidden} assignment{'s' if hidden > 1 else ''} not taken; "
                    "--all lists them)")
+
+
+def _const(text: str | None) -> int | None:
+    """The value of a constant an assignment stores ('0, 4'b0010, 8'hff, 12, '1', "0101");
+    None for anything else."""
+    if not text:
+        return None
+    t = text.strip().replace("_", "")
+    if t in ("'0", "'1'", "'0'") or t.isdigit():
+        return {"'0": 0, "'0'": 0, "'1'": 1}.get(t, None) if not t.isdigit() else int(t)
+    m = re.fullmatch(r"(\d+)?'[sS]?([bBoOdDhH])([0-9a-fA-F]+)", t)
+    if m:
+        return int(m[3], {"b": 2, "o": 8, "d": 10, "h": 16}[m[2].lower()])
+    m = re.fullmatch(r'([xXbB]?)"([0-9a-fA-F]+)"', t)
+    if m:
+        try:
+            return int(m[2], 16 if m[1].lower() == "x" else 2)
+        except ValueError:
+            return None
+    return None
+
+
+def _reads(j: Joined, st, at: int, target: str | None = None) -> dict:
+    """The signals an assignment reads, {path: design signal}: a read of a memory with no
+    words in the trace is the word its index names at the cycle (None: a word), and the
+    index itself; for a write of a memory word (target), the index it is written at."""
+    out: dict = {}
+    el = j.element(target) if target else None
+    if el is not None:
+        name = el[0].path.rpartition(".")[2]
+        m = re.search(rf"\b{re.escape(name)}\s*[\[(]\s*([A-Za-z_]\w*)\s*[\])]\s*<?=",
+                      st.text, re.I if j.vhdl else 0)
+        if m:
+            ipath = f"{el[0].path.rpartition('.')[0]}.{m[1]}"
+            try:
+                out[ipath] = j.d.signal(ipath)
+            except Exception:
+                pass
+    for s in st.data:
+        hit = j.index_read(s, st.text, at)
+        if hit is None:
+            out.setdefault(s.path, s)
+            continue
+        word, ipath = hit
+        out[word] = None
+        if ipath is not None and ipath not in out:
+            try:
+                out[ipath] = j.d.signal(ipath)
+            except Exception:
+                pass
+    return out
+
+
+def _word_lines(j: Joined, word: str, n: int, radix: str, indent: str, depth: int,
+                seen: set, out: list, records: list, show_all: bool = False) -> None:
+    """The edge that wrote a memory word, its conditions and what it read."""
+    w = j.last_write(word, n)
+    if w is None:
+        out.append(f"{indent}(no write to {word} found before {_at(n)})")
+        return
+    st, c, _, ipath = w
+    here = word.rpartition(".")[0] + "."
+
+    def short(path: str) -> str:
+        return path[len(here):] if path.startswith(here) else path
+
+    inst = st.instance._i if st.instance is not None else None
+    ok, levels = j.conditions(st._e.flow_id, inst, c)
+    clock = f" {st.clock}" if st.clock else ""
+    out.append(f"{indent}<- {st.kind}{clock} {_at(c)}, {_short(st.file)}:{st.line}: {st.text}"
+               "  [taken: the last write of this word]")
+    rec = {"kind": st.kind, "file": st.file, "line": st.line, "cycle": c, "taken": ok,
+           "word": word, "conditions": [{"text": t, "holds": h, "reads": rd}
+                                        for t, h, rd in levels]}
+    records.append(rec)
+    for text, held, rd in levels:
+        h = {True: "true", False: "false", None: "unknown"}[held]
+        ops = ", ".join(f"{short(p)} = {j.fmt_val(p, val, radix)}" for p, val in rd.items())
+        out.append(f"{indent}     {text}: {h}" + (f"  ({ops})" if ops else ""))
+    reads = _reads(j, st, c)
+    if ipath is not None and ipath not in reads:
+        reads[ipath] = j.d.signal(ipath)
+    out.append(f"{indent}     reads {_at(c)}: " + ", ".join(
+        f"{short(p)} = {j.fmt_val(p, j.value(p, c), radix)}" for p in reads))
+    rec["reads"] = {p: j.value(p, c) for p in reads}
+    if depth > 1:
+        for p, s in reads.items():
+            if p in seen:
+                continue
+            seen.add(p)
+            out.append(f"{indent}     {p} = {j.fmt_val(p, j.value(p, c), radix)} {_at(c)}")
+            if s is None:
+                _word_lines(j, p, c, radix, indent + "       ", depth - 1, seen, out, records,
+                            show_all)
+            else:
+                _driver_lines(j, s, c, radix, indent + "       ", depth - 1, seen, out,
+                              records, show_all=show_all)
 
 
 def why(tr: Trace, name: str, at: str, depth: int, radix: str, design_db: str | None,
@@ -450,11 +668,14 @@ def why(tr: Trace, name: str, at: str, depth: int, radix: str, design_db: str | 
     if not tr.clock:
         raise QueryError("why counts cycles; the index has no clock")
     j = Joined(tr, design_db)
-    sig, v = j.signal_of(name)
     p = tr.parse_at(at)
     n = p.cycle if p.cycle is not None else tr.cycle_of(p.tick)
     if n is None:
         raise QueryError(f"{at}: before the first cycle")
+    word = _word_of(j, name)
+    if word is not None:
+        return _why_word(j, word, n, depth, radix, show_all)
+    sig, v = j.signal_of(name)
     cur = tr.at(v, Point(cycle=n))
     s = _since(tr, v, n)
     _, before = tr.since(v, Point(cycle=n))
@@ -478,6 +699,40 @@ def why(tr: Trace, name: str, at: str, depth: int, radix: str, design_db: str | 
     if not_value is not None:
         r.lines.append("(`--` not taken: the false condition is the reason; an assignment "
                        f"that gives {not_value} names it in `assigns`)")
+    return r
+
+
+def _word_of(j: Joined, name: str) -> str | None:
+    """The design path of a memory word that the trace has no signal for: why follows it
+    to its last write."""
+    try:
+        v = j.tr.one(name)
+    except QueryError:
+        v = None
+    if v is not None:
+        return None
+    if j.element(name) is None or j.trace_var(name) is not None:
+        return None
+    return name
+
+
+def _why_word(j: Joined, word: str, n: int, depth: int, radix: str, show_all: bool) -> Result:
+    r = Result()
+    cur = j.value(word, n)
+    if cur is None and j.last_write(word, n) is None:
+        r.lines.append(f"{word} @{n}: a memory word not in the trace, and no edge before "
+                       f"{_at(n)} wrote it (its value is the initial one, or unknown)")
+        r.records.append({"signal": word, "trace": None, "cycle": n, "value": None,
+                          "since": None, "drivers": []})
+        return r
+    r.lines.append(f"{word} = {j.fmt_val(word, cur, radix)} @{n}"
+                   + ("" if j.trace_var(word) is not None else
+                      "  (a memory word, not in the trace: the value its last write stored)"))
+    records: list = []
+    _word_lines(j, word, n, radix, "  ", depth, {word}, r.lines, records, show_all)
+    r.records.append({"signal": word, "trace": None, "cycle": n, "value": cur,
+                      "since": records[0]["cycle"] + 1 if records else None,
+                      "drivers": records})
     return r
 
 

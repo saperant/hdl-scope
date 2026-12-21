@@ -289,7 +289,14 @@ class Trace:
             return Point(tick=int(num))
         t = self.ticks(Fraction(num), unit, text)
         if t > self.end:
-            raise QueryError(f"{text}: after the end of the trace ({self.fmt_tick(self.end)})")
+            # A dump ends at its last change, and a testbench that stops at a failing check
+            # often stops before the edge it checked at is dumped: nothing changed since,
+            # so within a clock period of the end every signal has its last value.
+            period = self.edges[-1] - self.edges[-2] if len(self.edges) > 1 else 0
+            if t > self.end + period:
+                raise QueryError(f"{text}: after the end of the trace "
+                                 f"({self.fmt_tick(self.end)})")
+            t = self.end
         if t < 0:
             raise QueryError(f"{text}: before the start of the trace")
         return Point(tick=t)
