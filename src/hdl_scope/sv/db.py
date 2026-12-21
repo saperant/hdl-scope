@@ -5,8 +5,13 @@ from __future__ import annotations
 import os
 import sqlite3
 
+from ..core import db as _core
+from ..core.db import IndexError_, command_files, file_hash, file_row  # noqa: F401
+
 SCHEMA_VERSION = "6"
 DEFAULT_DB = os.path.join(".slang-scope", "index.db")
+KIND = _core.Kind("slang-scope", DEFAULT_DB, "SLANG_SCOPE_DB", SCHEMA_VERSION,
+                  "`slang-scope build <slang args>`")
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
@@ -173,136 +178,38 @@ CREATE INDEX include_target ON include(target);
 """
 
 
-class IndexError_(Exception):
-    """A problem with the index that the user can act on."""
-
-
 def create(path: str) -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp"
-    if os.path.exists(tmp):
-        os.remove(tmp)
-    con = sqlite3.connect(tmp)
-    con.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;")
-    con.executescript(SCHEMA)
-    return con
+    return _core.create(path, SCHEMA)
 
 
 def finish(con: sqlite3.Connection, path: str) -> None:
-    con.executescript(INDEXES)
-    con.execute("ANALYZE")
-    con.commit()
-    con.close()
-    os.replace(path + ".tmp", path)
+    _core.finish(con, path, INDEXES)
 
 
 def find_db(path: str | None) -> str:
     """Locate the index: explicit path, $SLANG_SCOPE_DB, or search upwards from cwd."""
-    if path:
-        return path
-    env = os.environ.get("SLANG_SCOPE_DB")
-    if env:
-        return env
-    d = os.getcwd()
-    while True:
-        cand = os.path.join(d, DEFAULT_DB)
-        if os.path.exists(cand):
-            return cand
-        parent = os.path.dirname(d)
-        if parent == d:
-            return DEFAULT_DB
-        d = parent
+    return _core.find_db(KIND, path)
 
 
 def open_ro(path: str | None) -> sqlite3.Connection:
-    path = find_db(path)
-    if not os.path.exists(path):
-        raise IndexError_(f"no index at {path}: run `slang-scope build <slang args>` first")
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    ver = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-    if ver is None or ver[0] != SCHEMA_VERSION:
-        raise IndexError_(f"index {path} was built by another version: rebuild it")
-    return con
+    return _core.open_ro(KIND, path)
 
 
-def file_hash(path: str) -> str | None:
-    """SHA-1 of a file's contents, None when it cannot be read."""
-    import hashlib
-
-    try:
-        with open(path, "rb") as f:
-            return hashlib.sha1(f.read()).hexdigest()
-    except OSError:
-        return None
+stale_files = _core.stale_files
 
 
-def stale_files(con: sqlite3.Connection, limit: int = 3) -> list[str]:
-    """Source files and command files whose contents changed (or that vanished) after the
-    build. A file whose time changed but whose size and hash did not is not stale."""
-    import json
+def is_stale(path: str) -> bool:
+    """Whether an index is older than its sources, or was written by another version."""
+    return _core.is_stale(KIND, path)
 
-    out = []
-    rows = [tuple(r) for r in con.execute("SELECT path, mtime, size, hash FROM file")]
-    extra = con.execute("SELECT value FROM meta WHERE key='inputs'").fetchone()
-    if extra and extra[0]:
-        rows += [(tuple(r) + (None,))[:4] for r in json.loads(extra[0])]
-    for path, mtime, size, digest in rows:
-        if mtime is None:
-            continue  # not a file at build time either (a buffer slang made for -D)
-        try:
-            st = os.stat(path)
-        except OSError:
-            out.append(path)
-        else:
-            if st.st_size != size or (st.st_mtime != mtime
-                                      and (digest is None or file_hash(path) != digest)):
-                out.append(path)
-        if len(out) >= limit:
-            break
-    return out
+
+def is_stale_version(path: str) -> bool:
+    """Whether an index was written by another schema version (or is no index)."""
+    return _core.is_stale_version(KIND, path)
 
 
 def build_recipe(path: str) -> tuple[list[str], str, bool]:
     """(slang arguments, working directory, self-check) an index was built with. Works on
     an index of any schema version: rebuilding is how one gets a current one."""
-    import shlex
-
-    if not os.path.exists(path):
-        raise IndexError_(f"no index at {path}: run `slang-scope build <slang args>` first")
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        meta = dict(con.execute("SELECT key, value FROM meta"))
-    except sqlite3.Error as ex:
-        raise IndexError_(f"{path} is not a slang-scope index: {ex}") from ex
-    finally:
-        con.close()
-    if not meta.get("args") or not meta.get("cwd"):
-        raise IndexError_(f"index {path} does not record how it was built: run "
-                          "`slang-scope build <slang args>`")
-    return shlex.split(meta["args"]), meta["cwd"], bool(meta.get("selfcheck"))
-
-
-def is_stale(path: str) -> bool:
-    """Whether an index is older than its sources, or was written by another version."""
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        ver = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-        return ver is None or ver[0] != SCHEMA_VERSION or bool(stale_files(con, 1))
-    except sqlite3.Error:
-        return True
-    finally:
-        con.close()
-
-
-def is_stale_version(path: str) -> bool:
-    """Whether an index was written by another schema version (or is no index)."""
-    try:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        try:
-            ver = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return True
-    return ver is None or ver[0] != SCHEMA_VERSION
+    args, cwd, meta = _core.build_meta(KIND, path)
+    return args, cwd, bool(meta.get("selfcheck"))

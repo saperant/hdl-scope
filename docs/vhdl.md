@@ -70,7 +70,9 @@ vhdl-scope build --top ENTITY [--arch NAME] [--work=LIB] [-gNAME=VALUE] [--std=0
 Files are analysed in the order given (GHDL needs a package before its users). `--work=LIB`
 applies to the files after it; a `-f` list holds the same arguments, one or more per line,
 `#` comments. Other `-`/`--` options go to GHDL. One top per index. `rebuild [--if-stale]`
-runs the same build again; every query takes `--rebuild-if-stale`.
+runs the same build again; every query takes `--rebuild-if-stale`. An index is stale when
+the contents of a source or `-f` file changed: a `touch` or a `git checkout` that leaves
+them as they were does not make it stale.
 
 ## Words
 

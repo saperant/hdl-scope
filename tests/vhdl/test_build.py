@@ -59,6 +59,20 @@ def test_rebuild_if_stale(design):
     assert "19 downto 0" in d("show", "--rebuild-if-stale", "top.q")
 
 
+def test_a_touched_file_with_the_same_contents_is_not_stale(design):
+    d = design({"top.vhd": LIB_TOP.replace("library common; use common.cfg.all;",
+                                          "use work.cfg.all;"), "cfg.vhd": LIB_PKG,
+                "files.f": "cfg.vhd\n"}, "--top", "top", "-f", "files.f")
+    later = time.time() + 5
+    for name in ("cfg.vhd", "top.vhd", "files.f"):
+        os.utime(d.cwd / name, (later, later))
+    assert "is up to date" in d("rebuild", "--if-stale")
+    (d.cwd / "files.f").write_text("cfg.vhd \n")
+    os.utime(d.cwd / "files.f", (later + 5, later + 5))
+    code, out, err = d.run("show", "top.q")
+    assert "index is stale" in err
+
+
 def test_python_api(soc):
     from hdl_scope.vhdl import Design
 
