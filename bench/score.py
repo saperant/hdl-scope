@@ -7,7 +7,9 @@ This stands in for an agent that does nothing but follow `why` mechanically. Two
 
 - blind: from the failing signal, every signal the active assignment read, breadth first;
 - guided: only the signals whose value differs from the run without the bug at that cycle
-  (what `wave diff` against a passing run tells an agent).
+  (what `wave diff` against a passing run tells an agent);
+- vs: one `why --vs` call against the run without the bug, which follows the inputs that
+  differ back to where the two runs first part; found when it ends at the bug's line.
 
 A case is found when the walk visits the bug's line as the active assignment ("exact"),
 or an assignment just below it, under the condition the bug changed ("near"). The steps are
@@ -113,6 +115,24 @@ def walk(where: Path, failure: dict, bug: dict, depth: int, golden: Golden | Non
     return result
 
 
+def walk_vs(where: Path, failure: dict, bug: dict, golden: Path) -> dict:
+    at = f"@{failure['time_ps'] - 1}ps"
+    got, err = ask(where, "why", failure["signal"], at, "--vs",
+                   str(golden / ".wave-scope" / "trace.db"))
+    result = {"found": None, "steps": None, "calls": 1, "problems": [err] if err else []}
+    if got is None:
+        return result
+    rec = got[0]
+    root = rec.get("root") or {}
+    lines = [(d["file"], d["line"]) for d in root.get("parted", [])]
+    if (bug["file"], bug["line"]) in lines:
+        result.update(found="exact", steps=1)
+    elif any(f == bug["file"] and 0 < ln - bug["line"] <= 3 for f, ln in lines):
+        result.update(found="near", steps=1)
+    result["hops"] = len(rec.get("chain", []))
+    return result
+
+
 def main(argv: list[str]) -> int:
     args = list(argv)
     depth, as_json = 8, "--json" in args
@@ -130,8 +150,10 @@ def main(argv: list[str]) -> int:
         golden = Golden(out / f"golden-{case['lang']}-{case['design']}")
         blind = walk(where, case["failure"], case["bug"], depth, None)
         guided = walk(where, case["failure"], case["bug"], depth, golden)
+        vs = walk_vs(where, case["failure"], case["bug"],
+                     out / f"golden-{case['lang']}-{case['design']}")
         rows.append({"name": case["name"], "kind": case["kind"], "blind": blind,
-                     "guided": guided})
+                     "guided": guided, "vs": vs})
     if as_json:
         print(json.dumps(rows, indent=1))
         return 0
@@ -141,10 +163,11 @@ def main(argv: list[str]) -> int:
             return f"no ({r['calls']} calls)"
         return f"{r['found']} in {r['steps']}"
 
-    print(f"{'case':32} {'kind':10} {'blind':16} {'guided':16}")
+    print(f"{'case':32} {'kind':10} {'blind':16} {'guided':16} {'vs':16}")
     for r in rows:
-        print(f"{r['name']:32} {r['kind']:10} {cell(r['blind']):16} {cell(r['guided']):16}")
-    for walk_name in ("blind", "guided"):
+        print(f"{r['name']:32} {r['kind']:10} {cell(r['blind']):16} {cell(r['guided']):16} "
+              f"{cell(r['vs']):16}")
+    for walk_name in ("blind", "guided", "vs"):
         found = [r for r in rows if r[walk_name]["found"]]
         print(f"{walk_name}: {len(found)} of {len(rows)} found"
               + (f", {sum(r[walk_name]['steps'] for r in found) / len(found):.1f} why calls "

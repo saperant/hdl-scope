@@ -158,7 +158,13 @@ def parser() -> argparse.ArgumentParser:
         (("--depth",), dict(type=int, default=1, help="steps back through the active "
                                                       "drivers' inputs (default 1)")),
         (("--all",), dict(action="store_true", dest="show_all",
-                          help="also the assignments not taken")), design)
+                          help="also the assignments not taken")),
+        (("--vs",), dict(metavar="PASS", help="a passing run (trace or index): start where "
+                                              "the signal first differs from it and follow "
+                                              "the inputs that differ to where the runs part")),
+        (("--vs-design",), dict(metavar="DB", help="the passing run's design index, when it "
+                                                    "is not the one its trace index names")),
+        design)
     add("why-not", "why a signal does not have a value at a cycle: the assignments and the "
         "conditions that were false", (("name",), {}),
         (("eq",), dict(metavar="==")), (("want",), dict(metavar="VALUE")),
@@ -297,6 +303,11 @@ def _run(args) -> query.Result:
         name, at = args.name, args.at
         if name.startswith("@"):
             name, at = at, name
+        if args.cmd == "why" and args.vs:
+            from .diff import open_other
+            from .whyvs import why_vs
+            other = open_other(tr, args.vs, db.find_db(args.db))
+            return why_vs(tr, other, name, at, args.radix, args.design, args.vs_design)
         if args.cmd == "why":
             return dz.why(tr, name, at, args.depth, args.radix, args.design,
                           show_all=args.show_all)

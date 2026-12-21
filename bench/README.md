@@ -26,6 +26,9 @@ python bench/score.py /tmp/bench --depth 6
   - **blind**: every signal the active assignment read, breadth first.
   - **guided**: only the signals whose value differs from the run without the bug at the
     same cycle, which is what comparing against a passing run tells an agent.
+  - **vs**: one `why SIG @T --vs PASS` call against the run without the bug. It starts
+    where the runs first differ and follows the inputs that differ; it is found when it
+    ends at the bug's line.
 
   A case is **exact** when the walk visits the bug's line as the active assignment, and
   **near** when it visits an assignment up to three lines below it, under the condition the
@@ -33,10 +36,10 @@ python bench/score.py /tmp/bench --depth 6
 
 ## Results
 
-| | blind | guided |
-|---|---|---|
-| First run | 9 of 18 found, 18.7 calls | 7 of 18 found, 5.3 calls |
-| Now | **17 of 18** found, 12.9 calls | **15 of 18** found, 6.3 calls |
+| | blind | guided | vs |
+|---|---|---|---|
+| First run | 9 of 18 found, 18.7 calls | 7 of 18 found, 5.3 calls | (not yet) |
+| Now | **17 of 18** found, 12.9 calls | **15 of 18** found, 6.3 calls | **18 of 18** found, 1 call |
 
 What the first run showed, and what was fixed:
 
@@ -58,17 +61,19 @@ What the first run showed, and what was fixed:
   `unknown`, so the loop's assignment comes first (`<?`, open). This fixed the 2 arbiter
   cases.
 
-## What it misses now
+## What the walks from the failure miss
 
 - **A count that goes wrong long before the failure** (`*-fifo-count-push-pop`). A push
   and a pop in the same cycle decrement the count, and the data only goes wrong several
   transfers later. The blind walk gets there in 58 calls for SV and not at all for VHDL.
   The guided walk loses the trail because after the first divergence the two runs are no
-  longer aligned cycle by cycle. The next feature to build: a `why` that starts at the
-  **first** cycle where a signal differs from the passing run (`wave diff --first` per
-  signal), or a check of a design invariant such as "count equals pushes minus pops".
-- **The guided walk on `sv-arb-hold-any-request`.** The signals that differ from the
-  passing run at the failing cycle are not the ones that lead to the bug: the same problem
-  of alignment between the two runs.
+  longer aligned cycle by cycle. `why --vs` was built for this: it compares the runs only
+  up to where they first part, where they are still aligned, and finds both in one call
+  (`count_q first differs @3 ... the runs part here, in the logic of fifo.sv:36`).
+- Without a passing run, the blind walk is what an agent has. A design invariant
+  ("count equals pushes minus pops", `wave check`) would catch the count bug at its cycle.
+
+Next for the benchmark: bigger designs (a pipeline with a stall, an FSM with a timeout, a
+CDC handshake) and bugs with no passing run, so the walks from the failure keep improving.
 
 Results are from this container's iverilog 12 and GHDL 6.1.0 (mcode).

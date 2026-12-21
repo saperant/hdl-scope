@@ -95,9 +95,9 @@ the old layout re-export the shared ones.
 ## Next
 
 [bench/](bench/README.md) has generated designs with known bugs in both languages and a
-scorer that follows `why` from each failure to the bug: 17 of 18 found now. What it misses
-decides what comes next: `why` from the first cycle where a run differs from a passing
-one, then a release on PyPI with a terminal UX for people.
+scorer that follows `why` from each failure to the bug. Walking back from the failure
+finds 17 of 18; `why --vs` against a passing run finds all 18, each in one call. Next: a
+release on PyPI with a terminal UX for people.
 
 ## License
 

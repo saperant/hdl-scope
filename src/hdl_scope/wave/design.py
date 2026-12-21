@@ -467,33 +467,20 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
             s = _since(tr, v, n) if v is not None and why_not is None else None
             at = (s if s is not None and s <= n else n) - 1
         ok, levels = j.conditions(st._e.flow_id, inst, at) if inst is not None else (None, [])
-        if not st.registered and levels:
-            # a combinational block that reads what it assigns (if (next == '0) next = ...)
-            # reads the value so far in the block, not the one the trace shows at its end
-            fixed = [(t, None if sig.path in rd and h is not None else h, rd)
-                     for t, h, rd in levels]
-            if fixed != levels:
-                levels = fixed
-                held = [h for _, h, _ in levels]
-                ok = False if False in held else None if None in held else True
+        if not st.registered:
+            ok, levels = _self_read(sig.path, ok, levels)
         rows.append((ok, st, at, levels))
 
     def assigns(st) -> str | None:
-        if st.kind in TRANSPARENT or st._e.flow_id is None:
-            return None
-        row = j.d.ix.one("SELECT value FROM flow WHERE id=?", (st._e.flow_id,))
-        return row[0] if row and row[0] else None
+        return _assigns(j, st)
 
     # a combinational assignment of a constant that differs from the value the signal has
     # is not the last one in its block (next = '0, then next[k] = 1'b1 in a loop)
     overridden = set()
     if why_not is None and v is not None:
         now = tr.at(v, Point(cycle=n))
-        name = re.escape(sig.path.rpartition(".")[2])
         for i, (ok, st, at, levels) in enumerate(rows):
-            c = _const(assigns(st)) if ok and not st.registered else None
-            if c is not None and isinstance(now, int) and now != c and \
-                    re.match(rf"\s*(assign\s+)?{name}\s*<?=", st.text, re.I if j.vhdl else 0):
+            if ok and _overridden(j, sig.path, st, now):
                 rows[i] = (False, st, at, levels)
                 overridden.add(id(st))
     hidden = 0
@@ -564,6 +551,52 @@ def _driver_lines(j: Joined, sig, n: int, radix: str, indent: str, depth: int,
     if why_not is None and hidden:
         out.append(f"{indent}({hidden} assignment{'s' if hidden > 1 else ''} not taken; "
                    "--all lists them)")
+
+
+def _assigns(j: Joined, st) -> str | None:
+    """The constant an assignment stores, as written; None for an expression."""
+    if st.kind in TRANSPARENT or st._e.flow_id is None:
+        return None
+    row = j.d.ix.one("SELECT value FROM flow WHERE id=?", (st._e.flow_id,))
+    return row[0] if row and row[0] else None
+
+
+def _self_read(path: str, ok, levels: list):
+    """A combinational block that reads what it assigns (if (next == '0) next = ...) reads
+    the value so far in the block, not the one the trace shows at its end: unknown."""
+    fixed = [(t, None if path in rd and h is not None else h, rd) for t, h, rd in levels]
+    if fixed == levels:
+        return ok, levels
+    held = [h for _, h, _ in fixed]
+    return (False if False in held else None if None in held else True), fixed
+
+
+def _overridden(j: Joined, path: str, st, now) -> bool:
+    """Whether a combinational assignment of a whole signal to a constant cannot be the
+    last one in its block: the signal does not have that value."""
+    if st.registered or st.kind in TRANSPARENT:
+        return False
+    c = _const(_assigns(j, st))
+    name = re.escape(path.rpartition(".")[2])
+    return c is not None and isinstance(now, int) and now != c and \
+        re.match(rf"\s*(assign\s+)?{name}\s*<?=", st.text, re.I if j.vhdl else 0) is not None
+
+
+def _text_reads(j: Joined, path: str, text: str) -> list[str]:
+    """The design signals of the path's scope named on the right of an assignment's text
+    (VHDL's when ... else conditions are not among its reads in the index)."""
+    here = path.rpartition(".")[0]
+    rhs = re.split(r"<=|(?<![=!<>])=(?!=)", text, maxsplit=1)
+    out = []
+    for tok in dict.fromkeys(re.findall(r"[A-Za-z_]\w*", rhs[-1] if len(rhs) > 1 else "")):
+        q = f"{here}.{tok}"
+        try:
+            j.d.signal(q)
+        except Exception:
+            continue
+        if j.trace_var(q) is not None:
+            out.append(q)
+    return out
 
 
 def _const(text: str | None) -> int | None:
